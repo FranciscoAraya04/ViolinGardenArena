@@ -1,0 +1,4281 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Violin Garden — Arena (v1.3.4)</title>
+<style>
+  :root{--accent:#9ecbff;--ok:#56ffa0;--warn:#ffd36b;--danger:#ff6b6b;--ui:rgba(0,0,0,.38)}
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;overflow:hidden;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;color:#e6edf3;background:#0d1a0f}
+  #wrap{display:flex;flex-direction:column;align-items:center;height:100%}
+  canvas{display:block;width:100vw;height:100vh}
+  .hud{position:fixed;left:8px;right:8px;top:8px;pointer-events:none;display:grid;grid-template-columns:1fr auto;gap:8px;align-items:start}
+  .panel{background:var(--ui);backdrop-filter:blur(4px);border:1px solid rgba(255,255,255,.15);border-radius:10px;padding:8px 10px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+  .row{display:flex;gap:10px;align-items:center}
+  .score{font-weight:700}
+  .bar{height:10px;width:210px;background:rgba(255,255,255,.16);border-radius:8px;overflow:hidden}
+  .bar>span{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#65fdf0)}
+  .bar.boss>span {background: linear-gradient(90deg, #76160f, #c70000); /* rojo degradado */}
+  .bar.hp>span{background:linear-gradient(90deg,#ff8a8a,#ffa8c2)}
+  .bar.ability>span{background:linear-gradient(90deg,#ffe259,#ffa751)}
+  .hudRight{justify-self:end;display:flex;flex-direction:column;gap:6px}
+  .overlay{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(900px 600px at 50% 30%,rgba(0,0,0,.35),rgba(0,0,0,.7));z-index:5;pointer-events:auto}
+  .overlay .card{width:min(760px,92vw);background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.18);padding:22px;border-radius:14px;box-shadow:0 40px 100px rgba(0,0,0,.45)}
+  h1{margin:0 0 10px;font-size:clamp(22px,3.5vw,34px)}
+  p{margin:8px 0;line-height:1.45}
+  .btn{pointer-events:auto;display:inline-block;margin-top:8px;background:linear-gradient(180deg,#79b6ff,#5b8dff);color:#0b0f1c;font-weight:700;padding:8px 14px;border-radius:10px;border:none;box-shadow:0 10px 30px rgba(91,141,255,.4);cursor:pointer}
+  /* Footer HUD reducido */
+  .footer{position:fixed;left:8px;right:8px;bottom:8px;display:flex;gap:8px;justify-content:space-between;pointer-events:none}
+  .tiny{font-size:12px;opacity:.9}
+  .chipbar{display:flex;gap:6px;flex-wrap:wrap;max-width:48vw}
+  .chip{font-size:11px;padding:2px 6px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12)}
+  /* ==== Estilo global para el selector de preset ==== */
+  #preset {
+    background:#1a1f2e;                  /* fondo oscuro sólido */
+    color:#f5f7fa;                       /* texto claro */
+    border:1px solid rgba(255,255,255,.25);
+    border-radius:8px;
+    padding:6px 10px;
+    font-weight:600;
+    outline:none;
+  }
+
+  #preset:focus, #preset:hover {
+    background:#252b3d;                  /* más claro al pasar encima */
+    border-color:#79b6ff;                /* azul como tu HUD */
+  }
+
+  #preset option {
+    background:#1a1f2e;                  /* opciones con fondo oscuro */
+    color:#f5f7fa;
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game"></canvas>
+</div>
+
+<div class="hud">
+  <div class="panel row">
+    <div class="score" id="score">Puntaje: 0</div>
+    <div class="badge" id="stage">Ola 1</div>
+  </div>
+  <div class="hudRight">
+    <div class="panel row">
+      <div>
+        <div style="margin-bottom:6px">Vida</div>
+        <div class="bar hp"><span id="hpbar" style="width:100%"></span></div>
+      </div>
+      <div>
+        <div style="margin-bottom:6px">Habilidad</div>
+        <div class="bar ability"><span id="abilitybar" style="width:0%"></span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="bossTop" style="position:fixed; left:50%; top:28px; transform:translateX(-50%); z-index:6; display:none; pointer-events:none;">
+  <div style="text-align:center; margin-bottom:10px; font-weight:700" id="bossTopName">Jefe</div>
+  <div class="bar boss" style="width:56vw; max-width:760px;"><span id="bossTopBar" style="width:0%"></span></div>
+</div>
+
+<div class="footer">
+  <div class="panel tiny" id="tempHud">Temporales: (ninguno)</div>
+  <div class="panel tiny" id="permHud">Permanentes: (ninguno)</div>
+</div>
+
+<!-- Overlays -->
+<div class="overlay" id="start">
+  <div class="card">
+    <h1>🎻 Violin Garden — Arena (v1.3.4)</h1>
+    <p>PC: ←/→ girar · ↑ avanzar · <b>Espacio o click</b> para disparar (mantener) · <b>F</b> auto-disparo (toggle) · <b>E</b> habilidad · <b>Q</b> poderes · <b>P</b> pausa.</p>
+<!-- Selector de práctica de jefes -->
+<div style="margin-top:10px; display:flex; gap:8px; align-items:center">
+  <label for="preset" style="white-space:nowrap; font-weight:600">Comenzar en:</label>
+<select id="preset" class="panel">
+  <option value="normal">Ola 1 (normal)</option>
+  <option value="10">Ola 10 (Boss 1)</option>
+  <option value="20">Ola 20 (Boss 2)</option>
+  <option value="30">Ola 30 (Boss 3)</option>
+  <option value="40">Ola 40 (Boss 4)</option>
+  <option value="50">Ola 50 (Boss 5)</option>
+  <option value="60">Ola 60 (Boss 6)</option>
+  <option value="70">Ola 70 (Boss 7)</option>
+  <option value="80">Ola 80 (Boss 8)</option>
+  <option value="90">Ola 90 (Boss 9)</option>
+  <option value="100">Ola 100 (Boss 10)</option>
+  <option value="bossrush">Boss Rush (solo jefes)</option>
+</select>
+
+</div>
+<p style="opacity:.85;margin-top:6px">
+  Tip: Jugar en Chrome con <b>80%</b> de zoom para mejor <b>experiencia</b>.
+</p>
+    <button class="btn" id="btnStart">Iniciar</button>
+  </div>
+</div>
+
+<div class="overlay" id="gameover" style="display:none">
+  <div class="card">
+    <h1 id="goTitle">Juego terminado</h1>
+    <p id="finalStats">Puntaje: 0 · Ola: 1</p>
+    <div style="display:flex;gap:10px"><button class="btn" id="btnRestart">Reintentar</button></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+// ===== Utilidades =====
+const rand=(a,b)=>Math.random()*(b-a)+a;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const now=()=>performance.now();
+const TAU=Math.PI*2;
+const DEG=(d)=>d*Math.PI/180;
+function el(id){return document.getElementById(id);}
+function show(x){x.style.display='grid';}
+function hide(x){x.style.display='none';}
+function normAng(a){ a=(a+TAU)%TAU; if(a>Math.PI) a-=TAU; return a; }
+function lerp(a,b,t){ return a+(b-a)*t; }
+function lerpColorRGB(c1, c2, t){
+  // c1 y c2 en formato "#RRGGBB"
+  const p=(c)=>[parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16)];
+  const [r1,g1,b1]=p(c1), [r2,g2,b2]=p(c2);
+  const r=Math.round(lerp(r1,r2,t));
+  const g=Math.round(lerp(g1,g2,t));
+  const b=Math.round(lerp(b1,b2,t));
+  return `rgb(${r},${g},${b})`;
+}
+// --- helper color: interpola entre dos hex ---
+function _hexToRgb(hex){
+  hex = hex.replace('#','');
+  if (hex.length===3) hex = hex.split('').map(c=>c+c).join('');
+  const n = parseInt(hex,16);
+  return { r:(n>>16)&255, g:(n>>8)&255, b:n&255 };
+}
+function _lerp(a,b,t){ return a+(b-a)*t; }
+function lerpColorHex(hexA, hexB, t){
+  t = Math.max(0, Math.min(1, t));
+  const A=_hexToRgb(hexA), B=_hexToRgb(hexB);
+  const r=Math.round(_lerp(A.r,B.r,t));
+  const g=Math.round(_lerp(A.g,B.g,t));
+  const b=Math.round(_lerp(A.b,B.b,t));
+  return `rgb(${r},${g},${b})`;
+}
+function wrapPoint(x, y){
+  const w = canvas.width, h = canvas.height;
+  // módulo positivo para que siempre quede dentro [0, w) y [0, h)
+  const wx = ((x % w) + w) % w;
+  const wy = ((y % h) + h) % h;
+  return { x: wx, y: wy };
+}
+function pickWeighted(pool, key='weight'){
+  // peso por defecto = 1 si no viene definido
+  const weights = pool.map(it => Math.max(0, Number(it[key] ?? 1)));
+  const total = weights.reduce((a,b)=>a+b, 0);
+  if (total <= 0) return pool[Math.floor(Math.random()*pool.length)]; // fallback
+  let r = Math.random() * total;
+  for (let i=0; i<pool.length; i++){
+    r -= weights[i];
+    if (r < 0) return pool[i];
+  }
+  return pool[pool.length-1]; // seguridad
+}
+
+
+
+
+// Canvas
+const canvas=el('game'); const ctx=canvas.getContext('2d'); let DPR=1;
+function resize(){
+  DPR=Math.max(1,Math.min(2,window.devicePixelRatio||1));
+  canvas.width=Math.floor(canvas.clientWidth*DPR);
+  canvas.height=Math.floor(canvas.clientHeight*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+addEventListener('resize',resize); resize();
+
+// Estado/UI
+const state={
+  running:false, paused:false, phase:'menu',
+  score:0, wave:1, enemies:[], bullets:[], missiles:[],
+  sphere:null, particles:[], powerups:[], keys:new Set(),
+  bossesDefeated:0, clearedAt:0, nextWaveAt:0
+};
+const ui={
+  score:el('score'), stage:el('stage'), hpbar:el('hpbar'), abilitybar:el('abilitybar'),
+  tempHud:el('tempHud'), permHud:el('permHud'), start:el('start'),
+  gameover:el('gameover'), finalStats:el('finalStats'), goTitle:el('goTitle'),bossTop: el('bossTop'),
+bossTopName: el('bossTopName'),
+bossTopBar: el('bossTopBar')
+};  
+
+// Jugador y compas definición de player define player 
+const player={
+  x:200, y:200, r:18, angle:-Math.PI/2, vx:0, vy:0,
+  thrust:360, turn:3.6, drag:0.984, maxSpeed:520,
+  hp:100, maxHp:100,
+  fireRate:150, bulletSpeed:780,
+  multiLines:0, backLaunchers:0,
+  ability:{unlocked:false, cdUntil:0,level:0,          // cuántas veces has obtenido esta mejora
+  colorT:0          // 0 = cian original, 1 = naranja total
+  },
+  firing:false,
+  perma:{ cellos:0, piano:false, pianoLv:1, celloLv:[1,1] },
+  shieldLayers:0
+};
+const cellos=[]; let piano=null;
+const miniPianos = []; // ← múltiples "pianitos" temporales pueden coexistir
+
+
+// ===== Fondo =====
+// ===== Temas de mapa + selector =====
+const THEMES = {
+  original: {
+    key:'original',
+    bgTop:'#103410', bgBottom:'#0b260b',
+    padColor:'#2b7a2b', padAlpha:0.13,
+    shrubs: { count:70, rMin:12, rMax:26, colors:['#1f5e1f','#165016'] },
+    flowers: { count:180, palette:['#ffd36b','#ff6bb3','#b5ff8a','#9ecbff'] },
+    stars: 0, snow: 0
+  },
+  tierra: { // suelo café + tundra
+    key:'tierra',
+    bgTop:'#3a2b1a', bgBottom:'#241a10',
+    padColor:'#5a422b', padAlpha:0.16,
+    shrubs: { count:60, rMin:14, rMax:28, colors:['#6f7d6a','#516857'] },
+    flowers: { count:90, palette:['#ffd36b','#e0b98a','#cfae7a'] },
+    stars: 0, snow: 0
+  },
+jungla: { // selva densa, solo verdes + cafés sutiles
+  key:'jungla',
+  // verdes húmedos y profundos (más oscuros que el original)
+  bgTop:'#0b2d19', bgBottom:'#042312',
+  // placas más saturadas y visibles
+  padColor:'#1b7e22', padAlpha:0.22,
+  // MUCHA vegetación: más cantidad y radios un poco mayores
+  shrubs: {
+    count:130, rMin:16, rMax:42,
+    colors:[ 
+      '#0c3f1c','#145a24','#1f7a2f','#0e4a20','#1a592b'
+    ] // distintos verdes de jungla
+  },
+  // puntos de “hojarasca” y helechos: varios verdes + cafés discretos
+  flowers: {
+    count:130,
+    palette:[
+      '#2f8f4f','#3fa765','#5fbf7a','#7acb8f',
+      '#2a6f3e','#285233', // verdes oscuros
+      '#5a3d1a','#3c2a12'  // cafés (troncos/hojarasca)
+    ]
+  },
+  stars: 0, snow: 0
+},
+
+nevada: { // tundra nevada (más nevado pero balanceado)
+  key:'nevada',
+  // cielo frío: azul profundo arriba → azul acero abajo
+  bgTop:'#0e2133', bgBottom:'#4c6f8a',
+  // placas de nieve azuladas, no cegadoras
+  padColor:'#ecf3ff', padAlpha:0.28,
+  // arbustos fríos azulados
+  shrubs: { count:25, rMin:12, rMax:24, colors:['#8fb3d1','#a9c2da'] },
+  // “flores” heladas (puntos claros)
+  flowers: { count:10, palette:['#ffffff','#eaf4ff','#d6ecff'] },
+  stars: 0,
+  // más copos para sensación de nevada
+  snow: 180
+},
+
+  noche: { // versión nocturna del original
+    key:'noche',
+    bgTop:'#050a06', bgBottom:'#07120a',
+    padColor:'#164d16', padAlpha:0.10,
+    shrubs: { count:60, rMin:12, rMax:26, colors:['#153d15','#0f3110'] },
+    flowers: { count:90, palette:['#ffd36b','#9ecbff'] },
+    stars: 160, snow: 0
+  }
+};
+
+const world = { themeKey: 'original' };
+
+function pickRandomTheme(){
+  const five = ['original','tierra','jungla','nevada','noche']; // ← cinco exactos
+  return five[Math.floor(Math.random()*five.length)];
+}
+
+function pickAndInitTheme(forceKey){
+  world.themeKey = forceKey || pickRandomTheme();
+  initGarden(); // se regenera con el tema activo
+}
+
+// ===== Fondo =====
+const garden = { grassPads:[], shrubs:[], flowers:[], stars:[], snow:[] };
+
+function initGarden(){
+  const t = THEMES[world.themeKey] || THEMES.original;
+  garden.grassPads.length = 0;
+  garden.shrubs.length    = 0;
+  garden.flowers.length   = 0;
+  garden.stars.length     = 0;
+  garden.snow.length      = 0;
+
+  // “placas” (césped/tierra/nieve)
+  for(let i=0;i<10;i++){
+    garden.grassPads.push({
+      x: rand(0, canvas.width),
+      y: rand(0, canvas.height),
+      w: rand(180,360),
+      h: rand(120,240),
+      r: rand(0, TAU)
+    });
+  }
+
+  // arbustos
+  for(let i=0;i<t.shrubs.count;i++){
+    garden.shrubs.push({
+      x: rand(0, canvas.width),
+      y: rand(0, canvas.height),
+      r: rand(t.shrubs.rMin, t.shrubs.rMax),
+      c: t.shrubs.colors[i % t.shrubs.colors.length]
+    });
+  }
+
+  // flores/puntos de color
+  for(let i=0;i<t.flowers.count;i++){
+    garden.flowers.push({
+      x: rand(0, canvas.width),
+      y: rand(0, canvas.height),
+      c: t.flowers.palette[i % t.flowers.palette.length]
+    });
+  }
+
+  // estrellas (solo “noche”)
+  for(let i=0;i<(t.stars||0);i++){
+    garden.stars.push({
+      x: rand(0, canvas.width),
+      y: rand(0, canvas.height),
+      s: rand(0.8,1.8),
+      a: rand(0.4,0.9)
+    });
+  }
+
+  // copos de nieve (solo “nevada”)
+  for(let i=0;i<(t.snow||0);i++){
+    garden.snow.push({
+      x: rand(0, canvas.width),
+      y: rand(0, canvas.height),
+      r: rand(0.8,1.8),
+      a: rand(0.35,0.75)
+    });
+  }
+}
+
+function drawGarden(){
+  const t = THEMES[world.themeKey] || THEMES.original;
+
+  // fondo con gradiente del tema
+  const grd = ctx.createLinearGradient(0,0,0,canvas.height);
+  grd.addColorStop(0, t.bgTop);
+  grd.addColorStop(1, t.bgBottom);
+  ctx.fillStyle = grd;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  // estrellas (noche)
+  if (garden.stars.length){
+    ctx.save();
+    for(const s of garden.stars){
+      ctx.globalAlpha = s.a;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.s, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // placas (césped/tierra/nieve)
+  ctx.save();
+  ctx.globalAlpha = t.padAlpha;
+  ctx.fillStyle   = t.padColor;
+  for(const p of garden.grassPads){
+    ctx.translate(p.x,p.y); ctx.rotate(p.r);
+    roundedBlob(-p.w/2, -p.h/2, p.w, p.h, 40);
+    ctx.fill();
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+  }
+  ctx.restore();
+
+  // arbustos
+  for(const s of garden.shrubs){
+    ctx.save();
+    const n = 6;
+    for(let i=0;i<n;i++){
+      const a=i*TAU/n;
+      ctx.fillStyle = s.c;
+      ctx.beginPath();
+      ctx.arc(s.x+Math.cos(a)*6, s.y+Math.sin(a)*6, s.r*0.28, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // flores/puntos
+  for(const f of garden.flowers){
+    ctx.fillStyle=f.c;
+    ctx.beginPath(); ctx.arc(f.x,f.y,2.4,0,TAU); ctx.fill();
+  }
+
+  // nieve (nevada)
+  if (garden.snow.length){
+    ctx.save();
+    for(const fl of garden.snow){
+      ctx.globalAlpha = fl.a;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(fl.x, fl.y, fl.r, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+// === Utilidad de forma (se mantiene)
+function roundedBlob(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+// Dibuja una fractura (con tu paleta aliada/enemiga sin cambios)
+function drawBarrier(b){
+  const dx = b.x2 - b.x1, dy = b.y2 - b.y1;
+  const ang = Math.atan2(dy, dx);
+  const len = Math.hypot(dx, dy);
+
+  // Paleta según tipo: enemiga (roja) vs aliada (celeste)
+  const pal = b.friendly
+    ? { glow:'#0e00d9', fill:'rgba(87, 51, 232,0.45)', stroke:'rgba(110, 69, 245,0.95)' }
+    : { glow:'#b00020', fill:'rgba(160,20,20,0.55)',  stroke:'rgba(255,90,90,0.9)'   };
+
+  ctx.save();
+  ctx.translate(b.x1, b.y1);
+  ctx.rotate(ang);
+
+  ctx.shadowBlur = 12;
+  ctx.shadowColor = pal.glow;
+  ctx.fillStyle = pal.fill;
+  ctx.strokeStyle = pal.stroke;
+  ctx.lineWidth = 2;
+
+  const h = b.thick;
+  ctx.beginPath();
+  ctx.rect(0, -h/2, len, h);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+
+// --- Helpers de forma/glow (pégalos una sola vez) ---
+function drawCapsulePath(x1,y1,x2,y2,r){
+  const ang = Math.atan2(y2-y1, x2-x1);
+  const len = Math.hypot(x2-x1, y2-y1);
+  const c = Math.cos(ang), s = Math.sin(ang);
+
+  // puntos con radio r
+  const p = (x,y)=>({x: x1 + x*c - y*s, y: y1 + x*s + y*c});
+  const A = p(0, -r), B = p(len, -r), C = p(len, r), D = p(0, r);
+
+  const ctxp = ctx; // usa el ctx global
+  ctxp.beginPath();
+  ctxp.moveTo(A.x, A.y);
+  ctxp.lineTo(B.x, B.y);
+  ctxp.arc(x2, y2, r, ang - Math.PI/2, ang + Math.PI/2);
+  ctxp.lineTo(D.x, D.y);
+  ctxp.arc(x1, y1, r, ang + Math.PI/2, ang - Math.PI/2);
+  ctxp.closePath();
+}
+
+function drawEndGlow(x,y,size){
+  const g = ctx.createRadialGradient(x,y,0, x,y, size*1.2);
+  g.addColorStop(0, 'rgba(255,255,255,0.85)');
+  g.addColorStop(0.25,'rgba(200,245,255,0.55)');
+  g.addColorStop(1, 'rgba(140,200,255,0.00)');
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(x,y,size*1.2,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+// --- Beam bonito del Theremín ---
+function drawThereminBeam(t){
+  const x1 = t.x, y1 = t.y;
+  const x2 = t.x + Math.cos(t.ang)*t.len;
+  const y2 = t.y + Math.sin(t.ang)*t.len;
+
+  const haloW = t.thick * 1.8;         // halo externo
+  const bodyW = t.thick;               // cuerpo principal
+  const coreW = Math.max(6, t.thick*0.35); // filamento interno
+
+  // 1) HALO suave con gradiente y blending aditivo
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.shadowBlur = 22;
+  ctx.shadowColor = t.color.glow;
+
+  const gradHalo = ctx.createLinearGradient(x1,y1,x2,y2);
+  gradHalo.addColorStop(0.00, 'rgba(140,220,255,0.08)');
+  gradHalo.addColorStop(0.50, 'rgba(140,220,255,0.25)');
+  gradHalo.addColorStop(1.00, 'rgba(140,220,255,0.08)');
+  ctx.fillStyle = gradHalo;
+
+  drawCapsulePath(x1,y1,x2,y2, haloW*0.5);
+  ctx.fill();
+
+  // 2) CUERPO (capsule) con “interior” translúcido
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = t.color.core; // ej: 'rgba(150,220,255,0.8)'
+  drawCapsulePath(x1,y1,x2,y2, bodyW*0.5);
+  ctx.fill();
+
+  // 3) FILAMENTO ondulante (da la sensación de theremín)
+  //    trazamos una línea con leve sinusoid perpendicular
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = coreW;
+  ctx.strokeStyle = 'rgba(230,250,255,0.95)';
+  const time = now()/160;
+  const segs = 14;
+  ctx.beginPath();
+  for (let i=0;i<=segs;i++){
+    const s = i/segs;
+    const px = x1 + (x2-x1)*s;
+    const py = y1 + (y2-y1)*s;
+    // normal unitaria al beam
+    const nx = (y2 - y1) / (t.len || 1);
+    const ny = -(x2 - x1) / (t.len || 1);
+    // ondulación
+    const wobAmp = Math.min(10, t.thick*0.22);
+    const wob = Math.sin(s*8 + time*2 + t.ang*0.6) * wobAmp;
+    const ox = px + nx*wob;
+    const oy = py + ny*wob;
+    if(i===0) ctx.moveTo(ox,oy); else ctx.lineTo(ox,oy);
+  }
+  ctx.stroke();
+
+  // 4) “Chispa” en extremos
+  drawEndGlow(x1,y1, bodyW*0.55);
+  drawEndGlow(x2,y2, bodyW*0.55);
+
+  // 5) Sutil “scan” (línea fina animada) para dar vida
+  ctx.lineWidth = 2;
+  ctx.setLineDash([12, 10]);
+  ctx.lineDashOffset = - (now()/40) % 22;
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+
+  ctx.restore();
+}
+
+
+
+// Distancia de un punto (px,py) a un segmento (x1,y1)-(x2,y2)
+function pointToSegmentDistance(px, py, x1, y1, x2, y2){
+  const vx = x2 - x1, vy = y2 - y1;
+  const wx = px - x1, wy = py - y1;
+  const L2 = vx*vx + vy*vy || 1;
+  let t = (wx*vx + wy*vy) / L2;
+  t = Math.max(0, Math.min(1, t));
+  const projx = x1 + t*vx, projy = y1 + t*vy;
+  return { d: Math.hypot(px - projx, py - projy), projx, projy, t };
+}
+
+// Resuelve la colisión del jugador (círculo) con una barrera (segmento grueso)
+// Empuja al jugador fuera del grosor efectivo
+function pointToSegmentDistance(px, py, x1, y1, x2, y2){
+  const vx = x2 - x1, vy = y2 - y1;
+  const wx = px - x1, wy = py - y1;
+  const L2 = vx*vx + vy*vy || 1;
+  let t = (wx*vx + wy*vy) / L2;
+  t = Math.max(0, Math.min(1, t));
+  const projx = x1 + t*vx, projy = y1 + t*vy;
+  return { d: Math.hypot(px - projx, py - projy), projx, projy };
+}
+
+function resolvePlayerBarrierCollision(b, dt){
+  const rEff = (b.thick/2) + player.r;
+  const { d, projx, projy } = pointToSegmentDistance(player.x, player.y, b.x1, b.y1, b.x2, b.y2);
+  if(d < rEff){
+    // Vector normal desde la fractura hacia el jugador
+    const nx = (player.x - projx) / (d || 1);
+    const ny = (player.y - projy) / (d || 1);
+
+    // === (1) Empuje posicional más fuerte ===
+    const PEN = (rEff - d);      // profundidad de penetración
+    const P_GAIN = 5.6;          // ⬆️ súbelo para empuje más duro (1.2–2.5)
+    const push = PEN * P_GAIN + 0.5;
+
+    player.x += nx * push;
+    player.y += ny * push;
+
+    // === (2) Impulso de velocidad de rebote ===
+    // Proyecta vel sobre la normal y empuja hacia fuera
+    const vN = player.vx * nx + player.vy * ny; // componente normal
+    const IMPULSE = 820;        // ⬆️ súbelo para “patada” más fuerte (150–400)
+    // cancela entrada hacia la barrera + añade impulso hacia fuera
+    const cancelIn = Math.min(vN, 0); // si iba hacia adentro, lo cancelo
+    player.vx += (-cancelIn + 1) * nx * (IMPULSE * (dt ? dt/1000 : 0.016));
+    player.vy += (-cancelIn + 1) * ny * (IMPULSE * (dt ? dt/1000 : 0.016));
+
+    // Amortiguación tangencial (opcional): reduce un poco la velocidad tangente
+    const T_DAMP = 0.85;         // 0.7 = mucho freno, 0.95 = poco freno
+    // componente tangencial aprox: quitar normal de la vel
+    const vtx = player.vx - ( (player.vx*nx + player.vy*ny) * nx );
+    const vty = player.vy - ( (player.vx*nx + player.vy*ny) * ny );
+    player.vx = (player.vx - vtx) + vtx * T_DAMP;
+    player.vy = (player.vy - vty) + vty * T_DAMP;
+
+    // (Opcional) amortiguación global suave
+    const GLOBAL_DAMP = 0.92;    // baja si quieres que salga más “catapultado”
+    player.vx *= GLOBAL_DAMP;
+    player.vy *= GLOBAL_DAMP;
+
+    // === (3) Daño por contacto ===
+    const t = now();
+    const HIT_EVERY = 150;       // ms entre “ticks” por barrera
+    const DPS = 32;              // daño por segundo
+    if (!b.lastHitAt || t - b.lastHitAt > HIT_EVERY){
+      hitPlayer(DPS * (HIT_EVERY/1000));
+      b.lastHitAt = t;
+    }
+  }
+}
+
+
+
+initGarden();
+
+// ===== Arte instrumentos =====
+function drawStrings(ctx,len,off){
+  ctx.strokeStyle='#e6e6e6'; ctx.lineWidth=1;
+  for(let i=-1.5;i<=1.5;i+=1){ ctx.beginPath(); ctx.moveTo(-off,i*2); ctx.lineTo(len,i*2); ctx.stroke(); }
+}
+function drawViolin(obj){
+  const {x,y,r,angle}=obj;
+  ctx.save(); ctx.translate(x,y); ctx.rotate(angle);
+  ctx.fillStyle='#b3682e'; ctx.strokeStyle='#3f2412'; ctx.lineWidth=2;
+  ctx.beginPath();
+  ctx.moveTo(-r*1.05,0);
+  ctx.bezierCurveTo(-r*1.22,-r*0.95, r*1.22,-r*0.95, r*1.05,0);
+  ctx.bezierCurveTo(r*1.22, r*0.95,-r*1.22, r*0.95,-r*1.05,0);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  ctx.fillStyle='#d58a49';
+  ctx.beginPath(); ctx.ellipse(0,0,r*0.92,r*0.7,0,0,TAU); ctx.fill();
+  ctx.strokeStyle='#2a1407'; ctx.lineWidth=2;
+  drawFhole(-r*0.28,-r*0.06,1); drawFhole(r*0.28,-r*0.06,-1);
+
+  ctx.fillStyle='#2e2e2e'; ctx.fillRect(-r*0.1,-r*0.16, r*1.18, r*0.32);
+  ctx.fillStyle='#3b2b1e'; ctx.fillRect(r*1.05,-r*0.1, r*0.8, r*0.2);
+  ctx.fillStyle='#2a1a0a'; ctx.beginPath(); ctx.arc(r*1.85,0,r*0.18,0,TAU); ctx.fill();
+  drawStrings(ctx,r*1.7,r*0.1);
+
+  const lines = Math.min(3, 1 + player.multiLines); // 1..3, mismo conteo que el disparo
+for (let k = 0; k < lines; k++) {
+  const off = (k - (lines - 1) / 2) * 7;
+  ctx.fillStyle = '#1b1b1b';
+  roundedBlob(-2, -3 + off, r * 0.7, 6, 3);
+  ctx.fill();
+}
+
+  for(let i=0;i<player.backLaunchers;i++){
+    const off=(i-(player.backLaunchers-1)/2)*6;
+    ctx.fillStyle='#f08c00'; roundedBlob(-r*1.1,-2+off, r*0.45,4,2); ctx.fill();
+  }
+  if(obj.shieldLayers>0){
+    ctx.setLineDash([6,6]); ctx.strokeStyle='rgba(126,249,255,0.85)'; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.arc(0,0,r*1.55,0,TAU); ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawFhole(x,y,dir){
+  ctx.save(); ctx.translate(x,y); ctx.scale(dir,1);
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.bezierCurveTo(6,-10,6,10,0,0); ctx.stroke();
+  ctx.restore();
+}
+
+function drawCello(c){
+  const r = c.r;
+
+  ctx.save();
+  ctx.translate(c.x, c.y);
+  ctx.rotate(c.angle);
+
+  // ——— Cuerpo tipo “violín” pero con madera más oscura ———
+  const wood = ctx.createLinearGradient(-r*1.2, -r, r*1.2, r);
+  wood.addColorStop(0, '#7b4a23');   // marrón cálido (como tu barco)
+  wood.addColorStop(1, '#5a3518');   // borde más oscuro
+  ctx.fillStyle = wood;
+  ctx.strokeStyle = '#392412';
+  ctx.lineWidth = 2;
+
+  // silueta (mismo gesto del violín original)
+  ctx.beginPath();
+  ctx.moveTo(-r*1.08, 0);
+  ctx.bezierCurveTo(-r*1.25, -r*0.95,  r*1.25, -r*0.95,  r*1.08, 0);
+  ctx.bezierCurveTo( r*1.25,  r*0.95, -r*1.25,  r*0.95, -r*1.08, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // tapa clara (como el original)
+  ctx.fillStyle = '#b37632';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r*0.94, r*0.72, 0, 0, TAU);
+  ctx.fill();
+
+  // f-holes algo más marcados
+  ctx.strokeStyle = '#2a1407';
+  ctx.lineWidth = 2;
+  drawFhole(-r*0.30, -r*0.08,  1);
+  drawFhole( r*0.30, -r*0.08, -1);
+
+  // --- Parche: “C-bouts” superpuestos (cintura) con orientación opuesta ---
+{
+  const BORDER   = '#392412';    // mismo color del borde del casco
+  const X_OFFSET = -c.r * 0.01;  // ajusta proa/popa
+  const Y_EDGE   =  c.r * 0.78;  // distancia a los laterales
+  const R_BOUT   =  c.r * 0.29;  // radio de la “mordida” (un poco más pequeño)
+
+  ctx.fillStyle = BORDER;
+
+  // helpers para asegurar la mitad correcta sin líos de signos:
+  const semiTop = (cx, cy, r) => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI, true); // mitad superior (curva hacia -y = centro)
+    ctx.closePath();
+    ctx.fill();
+  };
+  const semiBottom = (cx, cy, r) => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI, false); // mitad inferior (curva hacia +y = centro)
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  // Lateral derecho (y > 0): curva hacia arriba (hacia el centro)
+  semiTop(X_OFFSET, +Y_EDGE, R_BOUT);
+
+  // Lateral izquierdo (y < 0): curva hacia abajo (hacia el centro)
+  semiBottom(X_OFFSET, -Y_EDGE, R_BOUT);
+}
+
+
+  // ——— Diapasón cónico + pegbox/scroll + clavijas ———
+  // diapasón (trapezoide oscuro)
+  ctx.fillStyle = '#1d1d1f';
+  ctx.beginPath();
+  ctx.moveTo(-r*0.08, -r*0.18);
+  ctx.lineTo( r*1.18, -r*0.06);
+  ctx.lineTo( r*1.18,  r*0.06);
+  ctx.lineTo(-r*0.08,  r*0.18);
+  ctx.closePath();
+  ctx.fill();
+
+  // pegbox
+  ctx.fillStyle = '#2b2f37';
+  ctx.beginPath();
+  ctx.roundRect(r*1.18, -r*0.12, r*0.38, r*0.24, 3);
+  ctx.fill();
+  // scroll (redondito al final)
+  ctx.beginPath();
+  ctx.arc(r*1.62, 0, r*0.11, 0, TAU);
+  ctx.fill();
+
+  // clavijas (2 y 2)
+  ctx.fillStyle = '#c7ccd6';
+  const pegY = r*0.08, pegX = r*1.28, pegR = r*0.03;
+  for (const sy of [-1, 1]) {
+    ctx.beginPath(); ctx.arc(pegX, sy*pegY, pegR, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(pegX+r*0.09, sy*pegY*0.6, pegR, 0, TAU); ctx.fill();
+  }
+
+  // ——— Cordal corto + endpin ———
+  ctx.fillStyle = '#1a1a1e';
+  ctx.beginPath();
+  ctx.moveTo(-r*0.12, -r*0.13);
+  ctx.quadraticCurveTo(-r*0.48, 0, -r*0.12,  r*0.13);
+  ctx.closePath();
+  ctx.fill();
+
+  // endpin (varilla)
+  ctx.strokeStyle = '#2a2a2a';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(-r*1.06, 0);
+  ctx.lineTo(-r*1.22, 0);
+  ctx.stroke();
+
+  // ——— Cuerdas ———
+  drawStrings(ctx, r*1.70, r*0.10); // mismas que usabas
+
+  // ——— Cañones laterales (2 por lado), estética “naval” ———
+  function drawSideCannons(sideAng){
+    ctx.save();
+    ctx.rotate(sideAng);            // ±90°, ya estamos rotados al cuerpo
+    const bx = r*0.90;              // pegado al borde
+    const lanes = [-r*0.18, r*0.18];
+    for (const by of lanes){
+      ctx.fillStyle = '#2b2b2e';    // portal
+      ctx.fillRect(bx-6, by-4, 12, 8);
+      ctx.fillStyle = '#44444a';    // tubo
+      ctx.fillRect(bx,   by-2, 10, 4);
+    }
+    ctx.restore();
+  }
+  drawSideCannons( Math.PI/2);      // derecha
+  drawSideCannons(-Math.PI/2);      // izquierda
+
+  // sombra/puente suave
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.beginPath();
+  ctx.roundRect(-r*0.22, -r*0.28, r*0.46, r*0.56, 6);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+
+
+function drawEnemy(e){
+  // Inicialización visual por enemigo (una sola vez)
+  if (!e._vis){
+    const variant = Math.floor(rand(0, 6)); // 0: aro, 1: círculo, 2: "original", 3: rombo, 4: hex, 5: polígono N
+    const R = e.r;
+
+    // Aro bien delgado (agujero grande)
+    const innerRatio = Math.max(0.70, Math.min(0.88, 0.82 + rand(-0.04, 0.04)));
+
+    // Polígonos precomputados
+    let poly = null, sides = null, rot = 0;
+    if (variant === 3){                      // rombo (4)
+      poly = [[0,-R],[R,0],[0,R],[-R,0]];
+    } else if (variant === 4){               // hexágono (6)
+      sides = 6; rot = rand(0, TAU);
+      poly = _regularPoly(sides, R, rot);
+    } else if (variant === 5){               // N lados (3..12)
+      sides = Math.floor(rand(3, 13));       // 3..12
+      rot = rand(0, TAU);
+      poly = _regularPoly(sides, R, rot);
+    }
+
+    e._vis = {
+      variant, R, innerRatio,
+      poly, sides, rot,
+      minusH: Math.max(3, R * 0.16)          // grosor del “−”
+    };
+  }
+
+  const V = e._vis, R = V.R;
+  ctx.save();
+  ctx.translate(e.x, e.y);
+
+  // === Forma (relleno plano del color base) ===
+  ctx.fillStyle = e.color;
+
+  switch (V.variant){
+    // 0) ARO delgado (even-odd fill para "recortar" el centro sin efectos raros)
+    case 0: {
+      ctx.beginPath();
+      ctx.arc(0, 0, R, 0, TAU);
+      // círculo interior dibujado en sentido inverso para usar regla even-odd
+      ctx.moveTo(R*V.innerRatio, 0);
+      ctx.arc(0, 0, R * V.innerRatio, 0, TAU, true);
+      // Nota: Canvas soporta 'evenodd' en fill; si tu entorno no, dime y lo cambio por composición.
+      ctx.fill('evenodd');
+      break;
+    }
+
+    // 1) CÍRCULO
+    case 1: {
+      ctx.beginPath();
+      ctx.arc(0, 0, R, 0, TAU);
+      ctx.fill();
+      break;
+    }
+
+    // 2) "ORIGINAL" (rect redondeado con tu helper existente)
+    case 2: {
+      roundedBlob(-R, -R*0.7, R*2, R*1.4, 6);
+      ctx.fill();
+      break;
+    }
+
+    // 3) ROMBO
+    case 3: {
+      _fillPoly(V.poly);
+      break;
+    }
+
+    // 4) HEXÁGONO
+    case 4: {
+      _fillPoly(V.poly);
+      break;
+    }
+
+    // 5) POLÍGONO REGULAR (3..12 lados)
+    case 5: {
+      // por si algo fallara generando puntos, dibuja círculo como fallback
+      if (Array.isArray(V.poly) && V.poly.length >= 3) _fillPoly(V.poly);
+      else { ctx.beginPath(); ctx.arc(0,0,R,0,TAU); ctx.fill(); }
+      break;
+    }
+  }
+
+  // === “−” (igual que usabas antes: sutil, semitransparente) ===
+  ctx.fillStyle = 'rgba(0,0,0,.25)';
+  let minusW;
+  if (V.variant === 0){
+    // que quepa cómodamente dentro del agujero del aro
+    minusW = Math.max(10, R * V.innerRatio * 1.6);
+  } else if (V.variant === 2){
+    minusW = Math.max(10, R * 2 * 0.70); // el "original" era ancho
+  } else {
+    minusW = Math.max(10, R * 1.40);
+  }
+  ctx.fillRect(-minusW/2, -V.minusH/2, minusW, V.minusH);
+
+  // === Barra de vida minimal (como la tuya) ===
+  ctx.fillStyle = '#111';
+  ctx.fillRect(-18, -R - 12, 36, 4);
+  const hpw = Math.max(0, 36 * (e.hp / e.maxHp));
+  ctx.fillStyle = '#56ffa0';
+  ctx.fillRect(-18, -R - 12, hpw, 4);
+
+  ctx.restore();
+
+  // ------- helpers locales ultra simples -------
+  function _fillPoly(points){
+    if (!points || points.length < 3){
+      ctx.beginPath(); ctx.arc(0,0,R,0,TAU); ctx.fill(); return;
+    }
+    ctx.beginPath();
+    for (let i=0;i<points.length;i++){
+      const [x,y] = points[i];
+      if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function _regularPoly(n, radius, rotation){
+    const pts = [];
+    const step = TAU / n;
+    const rot = rotation || 0;
+    for (let i=0;i<n;i++){
+      const a = rot + i * step;
+      pts.push([Math.cos(a)*radius, Math.sin(a)*radius]);
+    }
+    return pts;
+  }
+}
+
+
+// ===== Arte de bosses (nuevo) =====
+function drawBoss(b){
+  ctx.save();
+  ctx.translate(b.x,b.y);
+  const name=b.name||'';
+  ctx.shadowBlur=18;
+  ctx.shadowColor=b.skinGlow||'#a78bfa';
+
+  switch(b.skin){
+case 'metal': {
+  const R = b.r, r = b.r * 0.60;     // forma original
+  const teeth = 8, inset = 0.20;
+  const t = now();
+
+  // ===== Parámetros editables =====
+  const hp = Object.assign({
+    totalMs: 30000,       // << DURACIÓN TOTAL (ms)
+    whiteStartAt: 0.72,   // blanco aparece tarde
+    whiteBaseFrac: 0.07,  // ancho base banda blanca (fracción del espesor)
+    whiteExtraFrac: 0.05, // extra de blanco cuando p→1
+    nearWhiteFrac: 0.04,
+    yellowFrac: 0.08,
+    orangeFrac: 0.07,     // corto para evitar “todo naranja”
+    redFrac: 0.12,
+    centerTint: 0.18      // leve tibieza del centro (no rojo)
+  }, b.heatProfile || {});
+
+  if (b.heatStart == null) b.heatStart = t;
+
+  // ===== Helpers =====
+  const clamp01 = x => Math.max(0, Math.min(1, x));
+  const ease = x => x*x*(3 - 2*x);
+  const lerp = (a,b,u)=> a + (b-a)*u;
+
+  const p = clamp01((t - b.heatStart) / hp.totalMs); // 0→1
+
+  // Paleta
+  const C = {
+    steel:  { r:145, g:155, b:165 },
+    red2:   { r:110, g: 20, b: 18 },
+    red1:   { r:170, g: 32, b: 28 },
+    orange: { r:244, g:140, b: 30 },
+    yellow: { r:255, g:214, b:102 },
+    nearW:  { r:255, g:242, b:224 },
+    white:  { r:255, g:255, b:255 }
+  };
+  const rgba = (c,a=1)=>`rgba(${c.r},${c.g},${c.b},${a})`;
+
+  // Centro: igual que la base de los dientes (mismo color)
+  const late = (p > 0.60) ? ease((p - 0.60)/0.40) : 0;
+  const centerRGB = {
+    r: Math.round(lerp(C.steel.r, 200, late * hp.centerTint)),
+    g: Math.round(lerp(C.steel.g, 140, late * hp.centerTint)),
+    b: Math.round(lerp(C.steel.b,  90, late * hp.centerTint)),
+  };
+  const centerCol = `rgb(${centerRGB.r},${centerRGB.g},${centerRGB.b})`;
+
+  // Frente térmico desde el borde hacia adentro
+  const rimSpan = (R - r);
+  const penetrationFrac = ease(p) * 1.0;  // al final llega hasta la base r
+  const rFront = R - rimSpan * penetrationFrac; // radio interior del calor
+  const baseBoundary = Math.max(r, rFront);     // límite interior de zona caliente actual
+
+  // Banda blanca (punta) — debe alcanzar r al final
+  const whiteGrow = (p < hp.whiteStartAt) ? 0 : ease((p - hp.whiteStartAt)/(1 - hp.whiteStartAt));
+  const whiteBandFrac = Math.min(hp.whiteBaseFrac + hp.whiteExtraFrac * whiteGrow, penetrationFrac);
+  const whiteInner = Math.max(r, R - rimSpan * whiteBandFrac); // interior del blanco
+  const whitePulseAlpha = (p >= 0.90)
+    ? (0.88 + 0.12 * (Math.sin(t/250)*0.5 + 0.5))
+    : 0.92;
+
+  // Anchuras disponibles para el resto de bandas (entre baseBoundary y whiteInner)
+  const heatedInner = baseBoundary; // interior del bloque caliente actual
+  const heatedOuter = whiteInner;   // donde parte el blanco
+  let remaining = Math.max(0, heatedOuter - heatedInner);
+
+  // Reparto de bandas (amarillo, naranja, rojo) sin desordenar stops
+  const want = [
+    { name:'nearW', frac: hp.nearWhiteFrac, colIn:C.nearW, colOut:C.white,    a:0.95 },
+    { name:'yellow', frac: hp.yellowFrac,   colIn:C.yellow, colOut:C.nearW,   a:0.95 },
+    { name:'orange', frac: hp.orangeFrac,   colIn:C.orange, colOut:C.yellow,  a:0.95 },
+    { name:'red',    frac: hp.redFrac,      colIn:C.red2,   colOut:C.orange,  a:0.95 }
+  ];
+
+  // === Construcción ordenada de stops (0→1), con ε para evitar offsets iguales ===
+  const eps = R * 1e-4;
+  const stops = [];
+  const addStop = (rad, col) => {
+    const rr = Math.max(0, Math.min(R, rad));
+    stops.push({ off: rr / R, col });
+  };
+
+  // 0) Centro y base (idénticos)
+  addStop(0, centerCol);
+  addStop(r, centerCol); // base con el mismo color del centro
+
+  // 1) Bandas calientes (desde baseBoundary hacia afuera hasta whiteInner)
+  //    Ojo: deben ir en orden creciente de radio
+  let cursor = heatedInner + eps;  // arrancamos justo después de la base, para no “pisar” el stop de r
+  if (remaining > 0.0001) {
+    for (const seg of want) {
+      if (remaining <= 0) break;
+      const w = Math.min(rimSpan * seg.frac, remaining);
+      if (w <= 0) continue;
+      const rIn  = cursor;
+      const rOut = cursor + w;
+      // stops interior→exterior del segmento
+      if (seg.name === 'red') {
+        // doble rojo para cuerpo
+        addStop(rIn,        rgba(C.red2, seg.a));
+        addStop(rIn + w*0.5,rgba(C.red1, seg.a));
+        addStop(rOut,       rgba(C.orange, seg.a));
+      } else {
+        addStop(rIn,  rgba(seg.colIn,  seg.a));
+        addStop(rOut, rgba(seg.colOut, seg.a));
+      }
+      cursor += w;
+      remaining -= w;
+    }
+  }
+
+  // 2) Transición a blanco (whiteInner → R)
+  //    Si aún no llegó el blanco (p bajo), esta sección será sólo “caliente”.
+  if (whiteInner > baseBoundary) {
+    // near-white justo antes del blanco para suavizar
+    addStop(Math.max(whiteInner - eps, baseBoundary + eps), rgba(C.nearW, 0.95));
+  }
+  // Banda blanca (si existe grosor)
+  if (whiteInner < R - eps) {
+    addStop(whiteInner, rgba(C.white, whitePulseAlpha));
+  }
+  addStop(R, rgba(C.white, whitePulseAlpha));  // borde exterior
+
+  // Ordenar y desambiguar offsets (estrictamente creciente)
+  stops.sort((a,b)=> a.off - b.off);
+  for (let i=1; i<stops.length; i++) {
+    if (stops[i].off <= stops[i-1].off) {
+      stops[i].off = Math.min(1, stops[i-1].off + 1e-4); // pequeño empuje
+    }
+  }
+
+  // Gradiente radial clásico (r0=0 evita “donas” comprimidas)
+  const g = ctx.createRadialGradient(0,0,0, 0,0,R);
+  for (const st of stops) g.addColorStop(st.off, st.col);
+
+  // ===== Dibujo del engrane (concéntrico) =====
+  ctx.save();
+  // (afuera: ctx.translate(b.x,b.y))
+  const spinRate = (b.spinRate || 1.6);
+  ctx.rotate((t/1000) * spinRate);
+
+  // Cuerpo
+  ctx.beginPath();
+  ctx.moveTo(Math.cos(0)*R, Math.sin(0)*R);
+  for (let i=0;i<teeth;i++){
+    const a = i * TAU / teeth;
+    ctx.lineTo(Math.cos(a)*R,         Math.sin(a)*R);
+    ctx.lineTo(Math.cos(a+inset)*r,   Math.sin(a+inset)*r);
+  }
+  ctx.closePath();
+  ctx.fillStyle = g;
+  ctx.fill();
+
+  // Glow (más fuerte cuando hay blanco)
+  const hasWhite = (whiteInner <= R - eps);
+  ctx.shadowBlur  = hasWhite ? (22 + 22*whiteGrow) : (8 + 16*penetrationFrac);
+  ctx.shadowColor = hasWhite
+    ? `rgba(255,255,255,${0.32 + 0.25*whitePulseAlpha})`
+    : `rgba(255,180,120,${0.20 + 0.25*penetrationFrac})`;
+  ctx.strokeStyle = hasWhite
+    ? `rgba(255,255,255,${0.14 + 0.20*whiteGrow})`
+    : `rgba(255,210,150,${0.12 + 0.18*penetrationFrac})`;
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Hub central (MISMO color que la base)
+  ctx.fillStyle = `rgba(${centerRGB.r},${centerRGB.g},${centerRGB.b},0.96)`;
+  ctx.beginPath();
+  ctx.arc(0,0,b.r*0.35,0,TAU);
+  ctx.fill();
+
+  // Remaches concéntricos
+  ctx.fillStyle = 'rgba(20,24,28,0.95)';
+  const bolts = 6;
+  for (let i=0;i<bolts;i++){
+    const a = i * TAU / bolts;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a)*b.r*0.22, Math.sin(a)*b.r*0.22, b.r*0.05, 0, TAU);
+    ctx.fill();
+  }
+
+  ctx.restore();
+  break;
+}
+
+
+
+    case 'dj': // vinilo + ecualizador
+      ctx.fillStyle='#111'; ctx.beginPath(); ctx.arc(0,0,b.r,0,TAU); ctx.fill();
+      ctx.strokeStyle='#444'; ctx.lineWidth=2;
+      for(let i=1;i<=5;i++){ ctx.beginPath(); ctx.arc(0,0,b.r*i/5,0,TAU); ctx.stroke(); }
+      ctx.fillStyle='#12d1ff';
+      for(let i=-4;i<=4;i++){
+        const h=(Math.sin((now()/200)+i)*0.5+0.5)*12+6;
+        ctx.fillRect(i*6-2, -h/2, 3, h);
+      }
+      break;
+
+case 'queen': {
+  const R = b.r;
+
+  // === 1) Halo de sustain (pulso suave) ===
+  const pulse = 0.25 + 0.20 * (Math.sin(now()/720) + 1)*0.5; // 0.25..0.45
+  ctx.save();
+  ctx.globalAlpha = pulse;
+  ctx.strokeStyle = 'rgba(255,235,160,0.95)';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0,0, R*0.95, 0, TAU); ctx.stroke();
+  ctx.restore();
+
+  // === 2) Núcleo luminoso (disco con gradiente radial) ===
+  const core = ctx.createRadialGradient(0,0, R*0.05, 0,0, R*0.72);
+  core.addColorStop(0, 'rgba(255,230,150,0.55)');
+  core.addColorStop(0.55, 'rgba(255,210,100,0.22)');
+  core.addColorStop(1, 'rgba(255,200,90,0.06)');
+  ctx.fillStyle = core;
+  ctx.beginPath(); ctx.arc(0,0, R*0.70, 0, TAU); ctx.fill();
+
+  // === 3) Corona principal ===
+  // Base ligeramente arqueada
+  const baseGrad = ctx.createLinearGradient(-R, 0, R, 0);
+  baseGrad.addColorStop(0, '#f9e08e');
+  baseGrad.addColorStop(1, '#f3bf53');
+  ctx.fillStyle = baseGrad;
+
+  ctx.beginPath();
+  ctx.moveTo(-R*0.88, R*0.15);
+  ctx.quadraticCurveTo(-R*0.44, 0, 0, -R*0.05);
+  ctx.quadraticCurveTo(R*0.44, 0, R*0.88, R*0.15);
+  ctx.lineTo(R*0.88, R*0.26);
+  ctx.quadraticCurveTo(R*0.44, R*0.12, 0, R*0.06);
+  ctx.quadraticCurveTo(-R*0.44, R*0.12, -R*0.88, R*0.26);
+  ctx.closePath();
+  ctx.fill();
+
+  // Borde inferior (metal bruñido)
+  ctx.fillStyle = '#b9922f';
+  ctx.fillRect(-R*0.95, R*0.26, R*1.90, R*0.10);
+
+  // Puntas de la corona (simétricas, con leve curvatura)
+  const peaks = [-0.66, -0.33, 0, 0.33, 0.66];
+  const peakGrad = ctx.createLinearGradient(0, -R, 0, R);
+  peakGrad.addColorStop(0, '#ffe8a1');
+  peakGrad.addColorStop(1, '#ffc956');
+  ctx.fillStyle = peakGrad;
+
+  for (const sx of peaks){
+    const x = sx * R;
+    ctx.beginPath();
+    ctx.moveTo(x - R*0.09, -R*0.12);
+    ctx.quadraticCurveTo(x, -R*0.68, x + R*0.09, -R*0.12);
+    ctx.lineTo(x, -R*0.20); // pequeña ceja interior
+    ctx.closePath();
+    ctx.fill();
+
+    // Gema en la base de cada punta
+    ctx.save();
+    const gemPulse = 0.75 + 0.25*Math.sin(now()/480 + sx*3.1); // 0.75..1
+    ctx.globalAlpha = gemPulse;
+    const gem = ctx.createRadialGradient(x, -R*0.18, 0, x, -R*0.18, R*0.10);
+    gem.addColorStop(0, '#fff7cc');
+    gem.addColorStop(1, '#ffd35d');
+    ctx.fillStyle = gem;
+    ctx.beginPath(); ctx.arc(x, -R*0.18, R*0.08, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+
+  // Banda central con filigrana (ligero brillo)
+  ctx.save();
+  ctx.globalAlpha = 0.8;
+  ctx.strokeStyle = 'rgba(255,248,210,0.85)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-R*0.78, R*0.12);
+  ctx.quadraticCurveTo(-R*0.40, -R*0.10, 0, -R*0.14);
+  ctx.quadraticCurveTo(R*0.40, -R*0.10, R*0.78, R*0.12);
+  ctx.stroke();
+  ctx.restore();
+
+  // === 4) Emblema de “sustain” (cruz curvada que sugiere curación) ===
+  // Pequeña cruz suave que pulsa en alpha, centrada
+  const healA = 0.35 + 0.25 * (Math.sin(now()/600) + 1)*0.5; // 0.35..0.60
+  ctx.save();
+  ctx.globalAlpha = healA;
+  ctx.fillStyle = 'rgba(255,245,200,0.9)';
+  // brazo vertical
+  ctx.beginPath();
+  ctx.roundRect(-R*0.06, -R*0.30, R*0.12, R*0.60, R*0.04);
+  ctx.fill();
+  // brazo horizontal
+  ctx.beginPath();
+  ctx.roundRect(-R*0.30, -R*0.06, R*0.60, R*0.12, R*0.04);
+  ctx.fill();
+  ctx.restore();
+
+  // === 5) Chispeo muy sutil (partículas fijas decorativas) ===
+  ctx.save();
+  ctx.globalAlpha = 0.28;
+  ctx.fillStyle = '#fff1c2';
+  for (let i=0;i<10;i++){
+    const a = (i/10)*TAU;
+    const rr = R*0.82 + Math.sin(now()/900 + i)*R*0.02;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a)*rr, Math.sin(a)*rr, R*0.02, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+  break;
+}
+
+
+case 'fire': { // Parlante táctico: caja negra + woofer + aro RGB que persigue
+  const t = now();
+  const phase = (t / 120) % 3;         // fase para rotar colores del aro
+  const r = b.r;
+
+  ctx.save();
+  ctx.translate(0,0);
+  ctx.shadowBlur = 20;
+  ctx.shadowColor = '#111';
+
+  // --- Caja (parlante) negra con esquinas suaves ---
+  ctx.fillStyle = '#0f0f12';
+  const w = r * 1.7, h = r * 2.1, cr = r * 0.28;
+  ctx.beginPath();
+  // rounded rect manual
+  ctx.moveTo(-w/2+cr, -h/2);
+  ctx.lineTo(w/2-cr, -h/2);
+  ctx.quadraticCurveTo(w/2, -h/2, w/2, -h/2+cr);
+  ctx.lineTo(w/2, h/2-cr);
+  ctx.quadraticCurveTo(w/2, h/2, w/2-cr, h/2);
+  ctx.lineTo(-w/2+cr, h/2);
+  ctx.quadraticCurveTo(-w/2, h/2, -w/2, h/2-cr);
+  ctx.lineTo(-w/2, -h/2+cr);
+  ctx.quadraticCurveTo(-w/2, -h/2, -w/2+cr, -h/2);
+  ctx.closePath();
+  ctx.fill();
+
+  // Marco exterior sutil (metal cepillado)
+  ctx.strokeStyle = '#24242b';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // --- Woofer central (disco con gradiente) ---
+  const rad1 = r * 0.9;
+  const g = ctx.createRadialGradient(0,0, rad1*0.1, 0,0, rad1);
+  g.addColorStop(0,'#2a2a33');
+  g.addColorStop(0.5,'#1d1d24');
+  g.addColorStop(1,'#0b0b10');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0,0, rad1, 0, TAU); ctx.fill();
+
+  // Cúpula del woofer
+  ctx.fillStyle = '#15151b';
+  ctx.beginPath(); ctx.arc(0,0, rad1*0.45, 0, TAU); ctx.fill();
+
+  // Tornillos “industriales”
+  ctx.fillStyle = '#2f2f39';
+  for (let i=0;i<6;i++){
+    const a = i*TAU/6;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a)*rad1*1.05, Math.sin(a)*rad1*1.05, 3.2, 0, TAU);
+    ctx.fill();
+  }
+
+  // Rejilla fina (crosshatch muy leve)
+  ctx.globalAlpha = 0.10;
+  ctx.strokeStyle = '#bfc7ff';
+  ctx.lineWidth = 1;
+  const step = 6;
+  for (let y=-rad1; y<=rad1; y+=step){
+    const xlen = Math.sqrt(Math.max(0, rad1*rad1 - y*y));
+    ctx.beginPath(); ctx.moveTo(-xlen, y); ctx.lineTo(xlen, y); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // --- Aro LED RGB “party” que persigue (segmentos) ---
+  // Colores ciclando y “chase” que se desplaza
+  const ringR = rad1 * 1.18;
+  const thick = 7;
+  const segs = 36;
+  const chase = Math.floor((t/40)) % segs; // posición del brillo
+  for (let i=0;i<segs;i++){
+    // color alterna R/G/B con desfase de fase
+    const palette = ['#ff0044','#0ff096','#36a2ff']; // rojo, verde-menta, azul
+    const idx = (Math.floor(i/ (segs/3)) + Math.floor(phase)) % 3;
+    // intensidad según cercanía al "chase"
+    let dist = Math.abs(((i - chase + segs) % segs));
+    if (dist > segs/2) dist = segs - dist;
+    const alpha = 0.22 + Math.max(0, (1 - dist/8)) * 0.6;
+
+    ctx.strokeStyle = palette[idx];
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = thick;
+    const a0 = i * TAU / segs;
+    const a1 = (i+0.8) * TAU / segs; // pequeño gap entre segmentos
+    ctx.beginPath();
+    ctx.arc(0,0, ringR, a0, a1);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Marco interior fino reactivo (parpadeo leve con el tiempo)
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0,0, ringR + 6 + Math.sin(t/300)*1.2, 0, TAU); ctx.stroke();
+
+  // “Barra” roja de armamento (guiño a misiles negros)
+  ctx.fillStyle = '#c3002f';
+  const barW = w*0.56, barH = 6;
+  ctx.fillRect(-barW/2, -h*0.34, barW, barH);
+
+  ctx.restore();
+  break;
+}
+
+
+    case 'drum': // Percu Titán: bombo orquestal con púas explosivas
+      // Cuerpo circular principal del bombo
+      ctx.fillStyle = '#e0d6c6'; // piel clara del tambor
+      ctx.beginPath();
+      ctx.arc(0, 0, b.r * 0.95, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = '#5a3c1a'; // borde oscuro
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      // Aros metálicos
+      ctx.strokeStyle = '#7a7a7a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, b.r * 0.95, 0, TAU);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, b.r * 0.82, 0, TAU);
+      ctx.stroke();
+
+      // Refuerzos tipo correas metálicas (cruces)
+      ctx.strokeStyle = 'rgba(120,120,120,0.6)';
+      ctx.lineWidth = 2;
+      for (let i=0;i<4;i++){
+        const a = i * TAU / 4;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a)*b.r*0.82, Math.sin(a)*b.r*0.82);
+        ctx.lineTo(Math.cos(a+TAU/2)*b.r*0.82, Math.sin(a+TAU/2)*b.r*0.82);
+        ctx.stroke();
+      }
+
+      // Púas explosivas rojas alrededor (como minas)
+      for (let i=0;i<10;i++){
+        const a = i * TAU / 10;
+        const px = Math.cos(a) * b.r * 1.2;
+        const py = Math.sin(a) * b.r * 1.2;
+
+        // base roja incandescente
+        ctx.fillStyle = 'rgba(220,50,50,0.9)';
+        ctx.beginPath();
+        ctx.arc(px, py, 5, 0, TAU);
+        ctx.fill();
+
+        // pincho pequeño negro en el centro
+        ctx.fillStyle = '#111';
+        ctx.beginPath();
+        ctx.arc(px, py, 2.2, 0, TAU);
+        ctx.fill();
+      }
+
+      // Toques de glow rojo (sugerencia de explosividad)
+      ctx.shadowBlur = 15;
+      ctx.shadowColor = 'rgba(255,60,60,0.7)';
+      ctx.beginPath();
+      ctx.arc(0,0,b.r*0.95,0,TAU);
+      ctx.strokeStyle = 'rgba(255,90,90,0.3)';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      break;
+
+
+    case 'hydra': // tres orbes
+      for(let i=-1;i<=1;i++){
+        ctx.fillStyle=['#b48eff','#8dffb4','#ff8df0'][i+1];
+        ctx.beginPath(); ctx.arc(i*b.r*0.8,0,b.r*0.6,0,TAU); ctx.fill();
+      }
+      break;
+
+case 'ghost': {
+  ctx.save();
+
+  ctx.translate(0, 28); // <--- BAJA la skin 28 píxeles
+
+  // Transparencia global pulsante (fantasmal)
+  const pulse = 0.05 + 0.85 * (0.5 + 0.5 * Math.sin(now() / 4000)); 
+  ctx.globalAlpha = pulse;
+
+  // --- Tubos del fondo (rojos, altos, entre medio) ---
+  for(let i=0;i<4;i++){
+    const hFactor = 1.6 + 0.3*Math.sin((i*1.1)+now()/1500); 
+    const w = b.r*0.25;
+    const h = b.r*1.8*hFactor;
+
+    const grad = ctx.createLinearGradient(0,-h,0,h);
+    grad.addColorStop(0,'rgba(255,100,100,0.6)');
+    grad.addColorStop(1,'rgba(120,40,40,0.2)');
+
+    ctx.fillStyle = grad;
+    // un poco más centrados que los tubos frontales
+    ctx.fillRect(-b.r*0.5 + i*(b.r*0.33), -h, w, h);
+  }
+
+  // --- Tubos del frente (azules fantasmas) ---
+  for(let i=0;i<5;i++){
+    const hFactor = 1.3 + 0.4*Math.sin((i*1.2)+now()/1200); 
+    const w = b.r*0.28;
+    const h = b.r*1.4*hFactor;
+
+    const grad = ctx.createLinearGradient(0,-h,0,h);
+    grad.addColorStop(0,'rgba(200,220,255,0.9)');
+    grad.addColorStop(0.4,'rgba(150,170,255,0.5)');
+    grad.addColorStop(1,'rgba(120,140,200,0.2)');
+
+    ctx.fillStyle = grad;
+    ctx.fillRect(-b.r + i*(b.r*0.5), -h, w, h);
+  }
+
+  ctx.restore();
+  break;
+}
+
+
+    case 'theremin': // aureola ondulante
+      ctx.strokeStyle='#9ef'; ctx.lineWidth=3; ctx.beginPath();
+      for(let a=0;a<=TAU;a+=0.2){
+        const rr=b.r*0.7 + Math.sin(a*4+now()/200)*6;
+        ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr);
+      }
+      ctx.stroke();
+      break;
+
+case 'harp': { 
+  // ===== Setup visual persistente del arpa (se guarda en el propio boss) =====
+  const t = now();
+  if (!b._harp) {
+    b._harp = {
+      strings: 9,                // cuerdas totales
+      nextPluckAt: t + 700 + Math.random()*800,
+      pluckMs: 280,              // duración de vibración por cuerda
+      // estado por cuerda: {until, phase}
+      s: Array.from({length: 9}, ()=>({until:0, phase:Math.random()*Math.PI*2}))
+    };
+  }
+  const H = b._harp;
+
+  // ===== Geometría base del arpa =====
+  const R = b.r;
+  // Marco (columna izquierda + brazo superior curvo)
+  // cuerpo dorado con veta
+  const wood = ctx.createLinearGradient(-R, -R, R*0.8, R);
+  wood.addColorStop(0, '#f0c879');
+  wood.addColorStop(0.45, '#d9aa57');
+  wood.addColorStop(1, '#8c6028');
+
+  ctx.save();
+  ctx.fillStyle = wood;
+  ctx.strokeStyle = '#3b2a0e';
+  ctx.lineWidth = 2.5;
+
+  ctx.beginPath();
+  // Pie y columna
+  ctx.moveTo(-R*0.9,  R*0.95);
+  ctx.lineTo(-R*0.72, -R*0.95);
+  // Brazo superior curvo
+  ctx.quadraticCurveTo( R*0.10, -R*1.15, R*0.75, -R*0.70);
+  // Costado curvo hacia la base
+  ctx.quadraticCurveTo( R*0.40,  R*0.80, -R*0.2, R*0.98);
+  ctx.closePath();
+  ctx.fill(); 
+  ctx.stroke();
+
+  // Sombra interior suave del marco (da volumen)
+  ctx.shadowBlur = 18;
+  ctx.shadowColor = 'rgba(255,215,160,0.35)';
+  ctx.strokeStyle = 'rgba(255,230,180,0.35)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-R*0.7, -R*0.8);
+  ctx.quadraticCurveTo( R*0.10, -R*1.05, R*0.65, -R*0.64);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Tapa armónica interna (ligeramente más clara)
+  const soundboard = ctx.createLinearGradient(-R*0.5, -R, R*0.6, R);
+  soundboard.addColorStop(0,  '#edce97');
+  soundboard.addColorStop(1,  'rgba(240,210,150,0.7)');
+  ctx.fillStyle = soundboard;
+  ctx.beginPath();
+  ctx.moveTo(-R*0.62, -R*0.85);
+  ctx.quadraticCurveTo( R*0.12, -R*1.03, R*0.60, -R*0.65);
+  ctx.quadraticCurveTo( R*0.30,  R*0.65, -R*0.10, R*0.87);
+  ctx.lineTo(-R*0.75, R*0.88);
+  ctx.quadraticCurveTo(-R*0.50, -R*0.10, -R*0.62, -R*0.85);
+  ctx.closePath();
+  ctx.fill();
+
+  // Clavijero (puntos metálicos arriba)
+  ctx.fillStyle = '#b9c2d0';
+  for (let i=0;i<H.strings;i++){
+    const u = i/(H.strings-1);                    // 0..1
+    const xTop = -R*0.62 + u*(R*1.22);            // de izquierda a derecha sobre el brazo
+    const yTop = -R*0.85 + u*(R*0.22);            // leve curvatura descendente
+    ctx.beginPath();
+    ctx.arc(xTop, yTop, 2.0, 0, TAU);
+    ctx.fill();
+  }
+
+  // ===== Cuerdas con vibración puntual (una por vez, aleatoria) =====
+  // trigger: pluck discreto cada X ms a una cuerda random
+  if (t > H.nextPluckAt) {
+    const idx = Math.floor(Math.random()*H.strings);
+    H.s[idx].until = t + H.pluckMs;
+    H.s[idx].phase = Math.random() * TAU;
+    // próximo “pellizco”
+    H.nextPluckAt = t + 350 + Math.random()*900;
+  }
+
+  // Curva guía inferior (donde se anclan cuerdas)
+  // (trayectoria algo convexa)
+  const baseCurveX = (u)=> -R*0.75 + u*(R*0.95);
+  const baseCurveY = (u)=>  R*0.88 - Math.sin(u*Math.PI)*R*0.12;
+
+  // Dibujar cada cuerda — si está vibrando: pequeña onda + color rojo
+  for (let i=0;i<H.strings;i++){
+    const u = i/(H.strings-1);
+    const xTop = -R*0.62 + u*(R*1.22);
+    const yTop = -R*0.85 + u*(R*0.22);
+    const xBot = baseCurveX(u);
+    const yBot = baseCurveY(u);
+
+    const active = t < H.s[i].until;
+    // color normal metalizado
+    let stroke = 'rgba(245,245,255,0.86)';
+    let glow   = 'rgba(255,235,200,0.55)';
+    let width  = 1.2;
+
+    if (active) {
+      // al vibrar: se tiñe rojo (deathbeam vibe), se engruesa, y se curva con onda
+      stroke = 'rgba(255,90,90,0.95)';
+      glow   = 'rgba(255,90,90,0.65)';
+      width  = 2.0;
+
+      // amplitud decae en el tiempo (0..1)
+      const k = (H.s[i].until - t) / H.pluckMs;
+      const amp = (R*0.04) * Math.max(0, Math.min(1, k));
+      const midx = (xTop + xBot)/2;
+      const midy = (yTop + yBot)/2;
+      // normal a la cuerda para desplazar el punto medio
+      const dx = xBot - xTop, dy = yBot - yTop;
+      const ang = Math.atan2(dy, dx);
+      const nx = -Math.sin(ang), ny = Math.cos(ang);
+      const wobble = Math.sin((t/65) + H.s[i].phase) * amp;
+
+      ctx.save();
+      ctx.shadowBlur = 12;
+      ctx.shadowColor = glow;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(xTop, yTop);
+      // Bezier con control en el punto medio desplazado
+      ctx.quadraticCurveTo(midx + nx*wobble, midy + ny*wobble, xBot, yBot);
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      // cuerda recta normal
+      ctx.save();
+      ctx.shadowBlur = 6;
+      ctx.shadowColor = glow;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(xTop, yTop);
+      ctx.lineTo(xBot, yBot);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Base/soporte inferior metálico
+  ctx.fillStyle = '#2a2e36';
+  ctx.strokeStyle = '#414855';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(-R*0.9, R*0.98);
+  ctx.quadraticCurveTo(-R*0.2, R*1.08, R*0.35, R*0.98);
+  ctx.lineTo(R*0.42, R*0.78);
+  ctx.quadraticCurveTo(-R*0.15, R*0.88, -R*0.75, R*0.83);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+
+  ctx.restore();
+  break;
+}
+
+
+
+case 'director': {
+  // --- aura externa ---
+  const auraGrad = ctx.createRadialGradient(0,0,b.r*0.8, 0,0,b.r*1.6);
+  auraGrad.addColorStop(0,'rgba(199,182,255,0.25)');
+  auraGrad.addColorStop(1,'rgba(199,182,255,0)');
+  ctx.fillStyle = auraGrad;
+  ctx.beginPath();
+  ctx.arc(0,0,b.r*1.6,0,TAU);
+  ctx.fill();
+
+  // --- estrella central ---
+  const grad = ctx.createRadialGradient(0,0,0,0,0,b.r);
+  grad.addColorStop(0,'#ffffff');
+  grad.addColorStop(0.4,'#d7caff');
+  grad.addColorStop(1,'#6f57d6');
+  ctx.fillStyle = grad;
+
+  ctx.beginPath();
+  for (let i=0;i<5;i++){
+    const a=i*TAU/5;
+    ctx.lineTo(Math.cos(a)*b.r, Math.sin(a)*b.r);
+    ctx.lineTo(Math.cos(a+TAU/10)*b.r*0.5, Math.sin(a+TAU/10)*b.r*0.5);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // --- borde pulsante ---
+  const pulse = 0.6 + 0.4*Math.sin(now()/200);
+  ctx.strokeStyle = `rgba(255,255,255,${pulse})`;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // --- núcleo interno ---
+  ctx.beginPath();
+  ctx.arc(0,0,b.r*0.25,0,TAU);
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.fill();
+  break;
+}
+
+
+    default:
+      ctx.fillStyle='#bb86fc'; ctx.beginPath(); ctx.arc(0,0,b.r,0,TAU); ctx.fill();
+  }
+
+  // etiqueta de nombre
+  if(b.name){
+    ctx.shadowBlur=0;
+    ctx.fillStyle='rgba(255,255,255,.92)';
+    ctx.font='bold 12px system-ui';
+    ctx.textAlign='center';
+    ctx.fillText(b.name,0,-b.r-16);
+  }
+  ctx.restore();
+}
+
+// ===== Disparo/misiles/ability =====
+function fireForward(){
+  const t = now();
+  const rate = Math.max(110, player.fireRate);
+  if (!player._lastF) player._lastF = 0;
+  if (t - player._lastF < rate) return;
+  player._lastF = t;
+
+  const baseLvl = player.multiLines || 0;                       // nivel real (líneas)
+  const psActive = (player._powerShotUntil && now() < player._powerShotUntil);
+  const effLvl = baseLvl + (psActive ? 35 : 0);                 // nivel efectivo (calidad)
+
+  // SIEMPRE 1..3 líneas según nivel real (no sube con Power Shot)
+  const shots = Math.min(1 + baseLvl, 3);
+  const spread = DEG(6.0);
+
+  // Escalado usa effLvl (Power Shot = más daño, alcance y tinte morado)
+  const baseDmg = 20;
+  const dmg = baseDmg * (1 + 0.75 * effLvl);
+  const tint = Math.min(1, effLvl / 28);
+  const col = lerpColorHex('#9ecbff', '#6e00b3', tint);
+  const baseReach = 600;
+  const reach = baseReach * (1 + 0.17 * effLvl);
+
+  const start = -(shots-1)/2;
+  for (let i=0; i<shots; i++){
+    const a = player.angle + (start+i)*spread;
+    const bx = player.x + Math.cos(a)*player.r;
+    const by = player.y + Math.sin(a)*player.r;
+    state.bullets.push({
+      x: bx, y: by,
+      vx: Math.cos(a)*player.bulletSpeed,
+      vy: Math.sin(a)*player.bulletSpeed,
+      life: reach,
+      dmg,
+      owner: 'player',
+      color: col
+    });
+  }
+}
+
+
+
+function fireBackMissiles(){
+  const t=now();
+  if(!player._lastB) player._lastB=0;
+  if(t-player._lastB<player.fireRate*1.3) return;
+  player._lastB=t;
+
+  const n=player.backLaunchers; const delta=DEG(8);
+  for(let k=0;k<n;k++){
+    const offset=(k-(n-1)/2)*delta; const a=player.angle+Math.PI+offset;
+    const bx=player.x+Math.cos(a)*player.r*0.8, by=player.y+Math.sin(a)*player.r*0.8; 
+    state.missiles.push({x:bx,y:by,vx:Math.cos(a)*420,vy:Math.sin(a)*420,life:1200,dmg:60,owner:'player'});
+  }
+}
+
+
+function triggerTemp(){
+  if (!state.tempHeld) return;
+  const k = state.tempHeld.key;
+
+  // helper para consumir solo cuando se aplica la acción
+  const consume = () => { state.tempHeld = null; setTempHud(); };
+
+  if (k === 'powershot') {
+    consume();
+    player._powerShotUntil = now() + 600;   // 0.6s
+  } else if (k === 'pushsphere') {
+    consume();
+    spawnPushWall();
+  } else if (k === 'teleport') {
+    consume();
+    doTeleportForward(680);
+  } else if (k === 'minipiano') {
+    consume();
+    const N = 3;                // ← cuántos pianitos salen
+    for (let i = 0; i < N; i++) spawnMiniPiano();
+    for (let j = 0; j < (((player.perma.pianoLv||1)-1)/3.5); j++) spawnMiniPiano(); // extra por nivel
+    } else if (k === 'pentatrap') {
+    // 1) Buscar todos los enemigos dentro del rango
+    const RANGE = 2320;
+    const maxTargets = 5; // ← Cambia este número para más/menos enemigos
+
+    // Filtra enemigos vivos dentro del rango
+    const candidates = state.enemies
+      .filter(e => e && e.hp > 0 && dist(player, e) <= RANGE);
+
+    // Ordena por cercanía
+    candidates.sort((a, b) => dist(player, a) - dist(player, b));
+
+    // Selecciona hasta maxTargets enemigos distintos
+    const selected = candidates.slice(0, maxTargets);
+
+    if (selected.length === 0){
+      if (typeof floatText === 'function')
+        floatText('Sin blancos cercanos', player.x, player.y - 26, '#ffd36b');
+      return;
+    }
+
+    // Aplica pentatrap a cada uno
+    for (const e of selected){
+      const D = (e.ai && e.ai.boss) ? 3500 : 6500;
+      spawnPentaTrap(e, D);
+    }
+
+    // 3) ahora sí, consumir
+    consume();
+  }
+}
+
+
+function spawnPushWall(){
+  // geometría: pared delante del jugador, un poco más corta y delgada
+  const len   = 260;              // largo de la pared (más corta que las rojas)
+  const thick = 18;               // grosor efectivo
+  const adv   = player.r - 20;    // distancia delante del violín
+  const ang   = player.angle + Math.PI/2; // pared perpendicular a tu avance
+
+  // centro de la pared (delante del jugador)
+  const cx = player.x + Math.cos(player.angle) * adv;
+  const cy = player.y + Math.sin(player.angle) * adv;
+
+  // extremos
+  const hx = Math.cos(ang) * (len/2);
+  const hy = Math.sin(ang) * (len/2);
+
+  // leve “empuje” hacia adelante (para barrer enemigos)
+  const driftSpeed = 445; // px/s
+  const vx = Math.cos(player.angle) * driftSpeed;
+  const vy = Math.sin(player.angle) * driftSpeed;
+
+  barriers.push({
+    x1: cx - hx, y1: cy - hy,
+    x2: cx + hx, y2: cy + hy,
+    thick,
+    until: now() + 3200,  // dura ~2.2s
+    vx, vy,
+    friendly: true,       // << clave: pared “aliada”
+    lastHitAt: 0          // reutilizado por lógica, aunque no hacemos daño
+  });
+  if (typeof ring === 'function') {
+  const midx = (barriers[barriers.length-1].x1 + barriers[barriers.length-1].x2)/2;
+  const midy = (barriers[barriers.length-1].y1 + barriers[barriers.length-1].y2)/2;
+  ring(midx, midy, 20, 'rgba(2, 16, 207,0.85)');
+}
+
+}
+
+
+function doTeleportForward(dist){
+  // destino hacia adelante
+  let nx = player.x + Math.cos(player.angle) * dist;
+  let ny = player.y + Math.sin(player.angle) * dist;
+
+  // envolver destino al mundo (toroidal) ANTES de crear la burbuja
+  const w = canvas.width, h = canvas.height;
+  nx = ((nx % w) + w) % w;
+  ny = ((ny % h) + h) % h;
+
+  // Burbuja protectora ÚNICA en destino (preaviso)
+  state.teleBubble = {
+    x: nx, y: ny,
+    r: player.r * 3.1,
+    until: now() + 2500,           // ~2.5s desde que aparece
+    color: 'rgb(0, 255, 217)'      // formato rgb para transparencia en drawSphere
+  };
+
+  if (typeof ring === 'function') ring(nx, ny, 20, 'rgba(0,255,217,0.90)');
+
+  // Teletransportar tras 250 ms al PUNTO YA ENVUELTO
+  setTimeout(() => {
+    if (typeof ring === 'function') ring(player.x, player.y, 24, 'rgba(0,255,217,0.85)');
+    player.x = nx; player.y = ny; wrap(player);
+    if (typeof ring === 'function') ring(nx, ny, 24, 'rgba(0,255,217,0.85)');
+  }, 50);
+}
+
+
+
+
+function tryAbility(){
+  if(!player.ability.unlocked) return;
+  const t=now(); if(t<player.ability.cdUntil) return;
+
+  const lvl = Math.max(1, player.ability.level||1);
+  // escalado: +25% daño global por nivel, radio +6% por nivel
+  const globalBase = 40;
+  const dGlobal = globalBase * (1 + 0.15*(lvl-1));
+
+  const rBase = player.r*2.5;
+  const rScaled = rBase * (1 + 0.035*(lvl-1)); // radio mayor por nivel 3.0, 3.2, 3.4...
+
+  // daño por contacto (DPS de la esfera)
+  const contactDPS = 120 * (1 + 0.25*(lvl-1)); // más rápido crece que el global
+
+  // daño global instantáneo
+  for(const e of state.enemies){
+    e.hp -= dGlobal;
+    if(e.hp<=0) killEnemy(e,true);
+  }
+
+  // color interpolado (cian → naranja)
+  const col = lerpColorRGB('#A9F1FF','#FFA751', clamp(player.ability.colorT,0,1));
+
+  // crea esfera con color y dps escalados
+  const sx=player.x+Math.cos(player.angle)*(player.r+rScaled-30);
+  const sy=player.y+Math.sin(player.angle)*(player.r+rScaled-30);
+  state.sphere={
+    x:sx,y:sy,r:rScaled,
+    vx:Math.cos(player.angle)*36, vy:Math.sin(player.angle)*36,
+    life:5000 + (lvl-1)*200,       // leve mayor duración
+    color: col,
+    dps: contactDPS
+  };
+
+  // leve reducción CD con nivel
+  const baseCD = 10000;
+  const cd = baseCD * (1 - Math.min(0.20, 0.015*(lvl-1))); // hasta -25%
+  player.ability.cdUntil = t + cd;
+}
+
+
+function drawSphere(s){
+  ctx.save();
+  ctx.translate(s.x,s.y);
+
+  // relleno suave
+  ctx.fillStyle = s.color ? s.color.replace('rgb','rgba').replace(')',',0.08)') : 'rgba(169,241,255,0.08)';
+  ctx.beginPath(); ctx.arc(0,0,s.r,0,TAU); ctx.fill();
+
+  // borde
+  ctx.strokeStyle = s.color || 'rgba(169,241,255,0.44)';
+  ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,s.r,0,TAU); ctx.stroke();
+
+  ctx.restore();
+}
+
+function spherePhysics(dt){
+  const s=state.sphere; if(!s) return; const dtS=dt/1000;
+  s.life-=dt; if(s.life<=0){ state.sphere=null; return;}
+  s.x+=s.vx*dtS; s.y+=s.vy*dtS; wrap(s);
+
+  for(const e of state.enemies){
+    const dx=e.x-s.x, dy=e.y-s.y; const d=Math.hypot(dx,dy);
+    if(d<(s.r+e.r)){
+      const ang=Math.atan2(dy,dx);
+// antes: const push = 600*dtS;
+const push = (600 * (s.pushBoost || 1)) * dtS; // pushBoost para Push Sphere
+
+      // curación progresiva al jugador
+if (!s.noRegen){  // << evita curar con Push Sphere
+  const lvl = Math.max(1, player.ability.level||1);
+  const regenPS = 0.12 + (lvl-1)*0.18;
+  if(player.hp < player.maxHp){
+    player.hp = Math.min(player.maxHp, player.hp + regenPS * dtS);
+  }
+}
+
+      e.x=s.x+Math.cos(ang)*(s.r+e.r+1);
+      e.y=s.y+Math.sin(ang)*(s.r+e.r+1);
+      e.vx+=Math.cos(ang)*push; e.vy+=Math.sin(ang)*push;
+
+      // daño por contacto según nivel
+      const dps = s.dps || 12;
+      e.hp -= dps * dtS;
+      if(e.hp<=0) killEnemy(e,true);
+    }
+  }
+  // --- mejoras de la esfera ---
+  const lvl = Math.max(1, player.ability.level||1);
+
+  // curación progresiva al jugador
+  const regenPS = 0.12 + (lvl-1)*0.18;        // 5 base +2 por nivel
+  if(player.hp < player.maxHp){
+    player.hp = Math.min(player.maxHp, player.hp + regenPS * dtS);
+  }
+
+  // cambio de color durante la vida (0 = cian → 1 = naranja)
+  const lifeFrac = 1 - (s.life / (5000 + (lvl-1)*200)); // proporción gastada
+  const tCol = Math.min(1, (lvl-1)*0.1 + lifeFrac*0.5); // mezcla nivel + tiempo
+  s.color = lerpColorRGB('#A9F1FF','#FFA751', tCol);
+
+
+  // bloqueo de proyectiles enemigos
+  for(const b of state.bullets){
+    if(b.owner==='boss'){
+      const d=Math.hypot(b.x-s.x,b.y-s.y);
+      if(d<s.r+6){ b.dead=true; }
+    }
+  }
+  for(const m of state.missiles){
+    if(m.owner==='boss'){
+      const d=Math.hypot(m.x-s.x,m.y-s.y);
+      if(d<s.r+8){ m.dead=true; }
+    }
+  }
+}
+
+
+// ===== Enemigos y oleadas =====
+const ENEMY_COLORS=['#ff7eb3','#c6a8ff','#ffd36b','#7ef9ff','#8fe3ff'];
+const BOSS_LIST=[
+  {name:'Maestro Metálico', ability:'radial'},
+  {name:'DJ Centrífugo', ability:'spinStream'},
+  {name:'Reina del Sustain', ability:'regenShield'},
+  {name:'Bombero de Graves', ability:'homingRockets'},
+  {name:'Percu Titán', ability:'dashMines'},
+  {name:'Modular Hydra', ability:'split'},
+  {name:'Arpa de Plasma', ability:'beam'},
+  {name:'Órgano Fantasma', ability:'teleport'},
+  {name:'Theremín Caótico', ability:'slowField'},
+  {name:'Director Supremo', ability:'megaMix'}
+];
+// === Config manual para MegaMix (puedes editar tiempos a gusto) ===
+// Intervalos en milisegundos; el boss dispara cada vez que se cumple
+const MEGAMIX_CONFIG = {
+  radial:        { interval: 1600, jitter: 800 },
+  spinStream:    { interval: 1200, jitter: 200 },
+  regenShield:   { interval: 5000, jitter: 1000 }, // curarse no tan seguido
+  homingRockets: { interval: 3200, jitter: 300 },
+  dashMines:     { interval: 3500, jitter: 1400 },
+  beam:          { interval: 3000, jitter: 500 },
+
+  // Teleport independiente (si quieres que también se teletransporte)
+  teleportEvery: 5500,         // cada ~4.5 s
+  teleportJitter: 1000          // +/- aleatorio
+};
+
+const BOSS_SKINS = {
+  'Maestro Metálico':   { skin:'metal',    skinGlow:'#a3b1c9' },
+  'DJ Centrífugo':      { skin:'dj',       skinGlow:'#12d1ff' },
+  'Reina del Sustain':  { skin:'queen',    skinGlow:'#ffd86b' },
+  'Bombero de Graves':  { skin:'fire',     skinGlow:'#ff5959' },
+  'Percu Titán':        { skin:'drum',     skinGlow:'#d6dee6' },
+  'Modular Hydra':      { skin:'hydra',    skinGlow:'#b48eff' },
+  'Arpa de Plasma':     { skin:'harp',     skinGlow:'#e6c07b' },
+  'Órgano Fantasma':    { skin:'ghost',    skinGlow:'#b4c8ff' },
+  'Theremín Caótico':   { skin:'theremin', skinGlow:'#9ef'    },
+  'Director Supremo':   { skin:'director', skinGlow:'#c7b6ff' }
+};
+// ===== Presets de práctica de bosses =====
+const PRESETS = {
+  normal: { wave: 1, maxHp:100,  lines: 0, multiLines: 0, back: 0, cellos: 0, piano: false, ability: false, pianoLv: 1,  abilityLv: 0, deathBeam: false },
+  "10":   { wave: 10, maxHp:150, lines: 2, multiLines: 2, back: 1, cellos: 1, piano: false, ability: true,  pianoLv: 1,  abilityLv: 1, deathBeam: false },
+  "20":   { wave: 20, maxHp:200, lines: 4, multiLines: 4, back: 2, cellos: 1, piano: true,  ability: true,  pianoLv: 2,  abilityLv: 2, deathBeam: false },
+  "30":   { wave: 30, maxHp:250, lines: 6, multiLines: 6, back: 4, cellos: 1, piano: true,  ability: true,  pianoLv: 3,  abilityLv: 4, deathBeam: false },
+  "40":   { wave: 40, maxHp:300, lines: 6, multiLines: 6, back: 4, cellos: 1, piano: true,  ability: true,  pianoLv: 3,  abilityLv: 5, deathBeam: false },
+  "50":   { wave: 50, maxHp:350, lines: 8, multiLines: 8, back: 4, cellos: 1, piano: true,  ability: true,  pianoLv: 4,  abilityLv: 6, deathBeam: false },
+  "60":   { wave: 60, maxHp:400, lines: 9, multiLines: 9, back: 4, cellos: 1, piano: true,  ability: true,  pianoLv: 4,  abilityLv: 7, deathBeam: false },
+  "70":   { wave: 70, maxHp:450, lines: 10, multiLines: 10, back: 4, cellos: 1, piano: true,  ability: true,  pianoLv: 4,  abilityLv: 8, deathBeam: false },
+  "80":   { wave: 80, maxHp:500, lines: 11, multiLines: 11, back: 4, cellos: 1, piano: true,  ability: true,  pianoLv: 5,  abilityLv: 10, deathBeam: true },   // ← desbloqueo del DeathBeam
+  "90":   { wave: 90, maxHp:550, lines: 12, multiLines: 12, back: 4, cellos: 1, piano: true,  ability: true,  pianoLv: 5,  abilityLv: 12, deathBeam: true },
+  "100":  { wave:100, maxHp:600, lines: 12, multiLines: 12, back: 4, cellos: 1, piano: true,  ability: true,  pianoLv: 5,  abilityLv: 15, deathBeam: true },
+  "bossrush": {
+    wave: 10,            // empieza en 10 para que el primero sea Boss 1
+    lines: 6,
+    back: 3,
+    cellos: 1,
+    piano: true,
+    ability: true,
+    pianoLv: 4,
+    abilityLv: 10,
+    bossRush: true       // << FLAG CLAVE
+  },
+};
+
+
+
+
+// Aplica el loadout del preset al estado/jugador
+function applyPresetLoadout(preset){
+  // --- Cañones/misiles del jugador ---
+  player.multiLines     = clamp(Number(preset.lines || 0), 0, 12);   // +6 => 7 cañones totales
+  player.backLaunchers  = clamp(Number(preset.back  || 0), 0, 4);   // hasta 4 traseros
+
+  player.maxHp = Number(preset.maxHp || 100);
+  player.hp = player.maxHp; // ← Añade esto para que empiece con vida llena
+
+  // --- Habilidad (nivel y color base) ---
+  // Si el preset trae abilityLv, úsalo; si no, si 'ability' es true, arranca en nivel 1
+  const lvl = Math.max(0, Number(preset.abilityLv || (preset.ability ? 1 : 0)));
+  player.ability.unlocked = (lvl > 0) || !!preset.ability;
+  player.ability.level    = lvl;         // <- usa este nivel en tu lógica de tryAbility()
+  player.ability.cdUntil  = 0;
+
+  // Tinte hacia naranja según nivel (0 = azul original, 1 = totalmente naranja)
+  // Ajusta estos dos números si quieres que cambie más/menos rápido:
+  const baseStart = 0.15;   // tinte mínimo al desbloquear
+  const stepPerLv = 0.07;   // cuánto sube por nivel adicional
+  player.ability.colorT = player.ability.unlocked
+    ? Math.min(1, baseStart + Math.max(0, lvl - 1) * stepPerLv)
+    : 0;
+
+
+
+  // --- Limpiar y reaplicar aliados ---
+  cellos.length = 0; 
+  piano = null;
+
+  // Chelos
+// Chelos (máximo 1)
+for (let i = 0; i < Math.min(preset.cellos || 0, 1); i++) spawnCello();
+
+  // Piano
+  if(preset.piano){ spawnPiano(); }
+
+  // Niveles de aliados
+  player.perma.pianoLv = Number(preset.pianoLv || 1);
+  player.perma.celloLv = [1]; // base; se irán mejorando en partida
+
+  // Pequeña ayuda para práctica: más líneas visuales en el piano según tus cañones
+  if(piano){
+    piano.extraLines = Math.min(4, Math.floor((Number(preset.lines||0))/2));
+  }
+  state.bossRush = !!preset.bossRush;
+  state.bossPtr = 0; // índice del jefe dentro de BOSS_LIST para Boss Rush
+
+}
+
+
+function spawnWave(){
+  state.phase='combat';
+  state.enemies.length=0;
+  state.clearedAt=0;
+  state.nextWaveAt=0;
+
+  const w = state.wave;
+
+  // === Boss Rush: siempre jefe, uno tras otro ===
+  if (state.bossRush){
+    // índice del jefe dentro de BOSS_LIST (0..9, luego vuelve a 0)
+    if (typeof state.bossPtr !== 'number') state.bossPtr = 0;
+    const idx = state.bossPtr % BOSS_LIST.length;
+
+    // Si tu spawnBoss() ACEPTA índice (spawnBoss(idx)), úsalo:
+    // spawnBoss(idx);
+
+    // Si NO acepta índice, forzamos ola temporal para que escoja ese boss:
+    const prevWave = state.wave;
+    state.wave = (idx + 1) * 10;  // 10,20,30,... -> jefe idx
+    spawnBoss();                  // usa tu spawnBoss existente
+    state.wave = prevWave;
+
+    state.bossPtr++;
+    ui.stage.textContent = `Boss Rush · ${BOSS_LIST[idx].name}`;
+    state.tempDroppedThisWave = false;
+if (Math.random() < TEMP_DROP_CHANCE) {
+  for (let i = 0; i < (1+Math.random()*4); i++){
+  spawnTempDrop();
+  state.tempDroppedThisWave = true;
+  }
+}
+
+// Refrescar HUD por si venías de game over, etc.
+setTempHud();
+    return; // importante: no generar mobs
+  }
+
+  // === Modo normal: mobs o jefe cada 10 olas ===
+  if (w % 10 === 0){
+    spawnBoss();
+  } else {
+    const n = clamp(2 + Math.floor(w * 0.6), 2, 8);
+    for (let i = 0; i < n; i++) spawnEnemyStrong(w);
+  }
+
+  // Auto-mejora del piano cada 6 olas (si existe)
+  if (piano && w % 6 === 0){
+    piano.extraLines = (piano.extraLines || 0) + 1;
+    piano.extraLines = Math.min(piano.extraLines, 4);
+  }
+
+  ui.stage.textContent = `Ola ${state.wave}${(w % 10 === 0) ? ' · BOSS' : ''}`;
+
+  // === Temporales: a lo sumo 1 por ola, con probabilidad; los anteriores NO se borran
+state.tempDroppedThisWave = false;
+if (Math.random() < TEMP_DROP_CHANCE) {
+  spawnTempDrop();
+  state.tempDroppedThisWave = true;
+}
+
+// Refrescar HUD por si venías de game over, etc.
+setTempHud();
+
+function spawnTempDrop(){
+  const spec = pickWeighted(TEMP_POOL); // ⬅️ ahora elige por peso
+
+  let x = rand(40, canvas.width - 40), y = rand(40, canvas.height - 40);
+  if (Math.hypot(x - player.x, y - player.y) < 200) {
+    x = (x + 260) % canvas.width;
+    y = (y + 260) % canvas.height;
+  }
+  state.tempDrops.push({ x, y, r:14, spec }); // NO tiene vida: no caduca
+}
+
+
+}
+
+function spawnEnemyStrong(w){
+  const c=ENEMY_COLORS[Math.floor(rand(0,ENEMY_COLORS.length))];
+  const r=20+rand(-2,3);
+  const hp=Math.round((160+rand(-20,30))*(1+w*0.17));
+  let x=rand(0,canvas.width), y=rand(0,canvas.height);
+  if(Math.hypot(x-player.x,y-player.y)<220){ x=(x+240)%canvas.width; y=(y+240)%canvas.height; }
+  const ang=rand(0,TAU);
+  const speed = rand(80, 130); // ← velocidad aleatoria por enemigo
+  const e={x,y,r,color:c,hp, maxHp:hp, vx:Math.cos(ang)*40, vy:Math.sin(ang)*40, ai:{flank:rand(-0.7,0.7),zig:rand(0.3,0.9)}, speed};
+  state.enemies.push(e);
+}
+function spawnBoss(){
+  const idx=Math.floor(state.wave/10)-1;
+  const spec=BOSS_LIST[idx];
+  const baseHp=18000*(1+idx*0.40); // 14300, 17600, 20900, 24200, 27500, 30800, 34100, 37400, 40700, 44000 
+  let x=rand(100,canvas.width-100), y=rand(100,canvas.height-100);
+  const skinInfo = BOSS_SKINS[spec.name] || {};
+  const boss={
+    x,y,r:40,color:'#bb86fc',hp:baseHp, maxHp:baseHp,
+    vx:0, vy:0, name:spec.name,
+    ai:{boss:true,kind:spec.ability,next:now()+1500,phase:0},
+    ...skinInfo
+  };
+  if (spec.ability === 'megaMix') {
+  // Relojes independientes por habilidad
+  boss.ai.megamixNext = {
+    radial:        now() + MEGAMIX_CONFIG.radial.interval,
+    spinStream:    now() + MEGAMIX_CONFIG.spinStream.interval,
+    regenShield:   now() + MEGAMIX_CONFIG.regenShield.interval,
+    homingRockets: now() + MEGAMIX_CONFIG.homingRockets.interval,
+    dashMines:     now() + MEGAMIX_CONFIG.dashMines.interval,
+    beam:          now() + MEGAMIX_CONFIG.beam.interval
+  };
+  // Teleport opcional
+  boss.ai.nextTeleport = now() + MEGAMIX_CONFIG.teleportEvery + rand(-MEGAMIX_CONFIG.teleportJitter, MEGAMIX_CONFIG.teleportJitter);
+}
+
+  state.enemies.push(boss);
+  ui.stage.textContent=`Ola ${state.wave} · BOSS: ${spec.name}`;
+}
+
+function enemyAI(e,dt){
+  const dtS=dt/1000;
+  if(e.ai && e.ai.boss){ runBossAI(e,dt); }
+  else {
+    const a=Math.atan2(player.y-e.y, player.x-e.x) + Math.sign(e.ai.flank)*0.5 + Math.sin((e.x+now()*0.5)*0.002)*e.ai.zig;
+    const speed = e.speed || 110; // usa la velocidad propia, o 110 por defecto
+    e.vx=Math.cos(a)*speed;
+    e.vy=Math.sin(a)*speed;
+    e.x+=e.vx*dtS; e.y+=e.vy*dtS; wrap(e);
+  }
+}
+
+// ===== Boss habilidades + trampas enemigas =====
+const enemyMines=[];
+// Láseres/antenas del Theremín
+const thereminBeams = [];
+// Barreras ("fracturas") que bloquean movimiento del jugador
+const barriers = []; // {x1,y1,x2,y2,thick,until}
+
+function runBossAI(b,dt){
+  const dtS=dt/1000; const k=b.ai.kind;
+  const toPlayer=Math.atan2(player.y-b.y, player.x-b.x);
+  b.vx+=Math.cos(toPlayer)*20*dtS; b.vy+=Math.sin(toPlayer)*20*dtS;
+  b.vx=clamp(b.vx,-140,140); b.vy=clamp(b.vy,-140,140);
+  b.x+=b.vx*dtS; b.y+=b.vy*dtS; wrap(b);
+
+  if(now()>b.ai.next){
+    b.ai.next=now()+1200;
+    switch(k){
+case 'radial': {
+  // tiempo desde que spawneó
+  if (!b.ai.spawnAt) b.ai.spawnAt = now();
+  const elapsed = (now() - b.ai.spawnAt) / 1000; // en segundos
+
+  // factor de aceleración: de 1x a 3x en 30s
+  const factor = Math.min(2.5, 1 + (elapsed / 30) * 1.8);
+
+  // fire rate base (ms entre ataques)
+  const baseRate = 1600;
+  b.ai.next = now() + baseRate / factor; // acorta intervalo
+
+  // dispara radial clásico
+  for (let i = 0; i < 18; i++) {
+    const a = i * TAU / 18;
+    state.bullets.push({
+      x: b.x, y: b.y,
+      vx: Math.cos(a) * 300,
+      vy: Math.sin(a) * 300,
+      life: 1500, dmg: 16,
+      owner: 'boss'
+    });
+  }
+  break;
+}
+
+
+      case 'spinStream': {
+        // 1) Estado local de este patrón (se crea la 1ª vez)
+        if (!b.ai.spin) b.ai.spin = { prog: 0 };
+        const s = b.ai.spin;
+
+        // 2) Aumenta lentamente el progreso 0..1 (ajusta el paso a tu gusto)
+        //    p.ej. +0.01 por ráfaga: ~100 ráfagas para llegar a 1
+        s.prog = clamp(s.prog + 0.0002, 0, 1);
+
+        // 3) Interpolaciones en función de prog
+        const incDeg = 8 + (60 - 8) * s.prog;        // 5° → 20°
+        const speed  = 280 + (400 - 280) * s.prog;   // 280 → 520
+        const life   = 900 - (900 - 600) * s.prog;   // 900ms → 400ms
+
+        // 4) Rotación acumulada con incremento variable
+        b.ai.phase = (b.ai.phase || 0) + DEG(incDeg);
+
+        // 5) Disparo (tu abanico actual de 2 balas: i = -1..0, a 12°)
+        const a = toPlayer + b.ai.phase;
+        for (let i = -1; i <= 0; i++) {
+          const aa = a + i * DEG(12);
+          state.bullets.push({
+            x: b.x, y: b.y,
+            vx: Math.cos(aa) * speed,
+            vy: Math.sin(aa) * speed,
+            life: life,         // ya es un número en ms
+            dmg: 4,
+            owner: 'boss'
+          });
+        }
+
+        // 6) Cadencia (OJO: 15ms es ultra-rápido; 200ms es más razonable)
+        b.ai.next = now() + 15; // pon 15 si quieres el torrente máximo
+        break;
+      }
+
+
+      case 'regenShield':
+        b.hp=Math.min(b.maxHp, b.hp+9);
+        for(let i=0;i<12;i++){
+          const ar=i*TAU/12;
+          state.bullets.push({x:b.x,y:b.y,vx:Math.cos(ar)*260,vy:Math.sin(ar)*260,life:1400,dmg:14,owner:'boss'});
+        }
+        b.ai.next = now() + 80; // medio segundo en vez de 1200ms
+        break;
+
+      case 'homingRockets':
+        for(let i=0;i<12;i++){
+          const ah=toPlayer+rand(-0.4,0.4);
+          state.missiles.push({x:b.x,y:b.y,vx:Math.cos(ah)*260,vy:Math.sin(ah)*260,life:1700,dmg:60,owner:'boss',homing:true});
+        }
+        break;
+
+      case 'dashMines':
+        {
+          const a2=toPlayer; b.vx=Math.cos(a2)*290; b.vy=Math.sin(a2)*290;
+          for(let i=0;i<6;i++){
+            const ang=rand(0,TAU); enemyMines.push({x:b.x+Math.cos(ang)*40,y:b.y+Math.sin(ang)*40,r:10,life:12000});
+          }
+        }
+        b.ai.next = now() + 200 + rand(-200, 400);
+        break;
+
+case 'split':
+  // inicializar la lista de umbrales si no existe
+  if (!b.ai.splitThresholds) {
+    b.ai.splitThresholds = [];
+    for (let p = 90; p >= 10; p -= 10) {
+      b.ai.splitThresholds.push(b.maxHp * p/100);
+    }
+    b.ai.splitStage = 0; // 👈 etapa de split (para definir cuántos spawnea)
+  }
+
+  // revisar si hemos cruzado el siguiente umbral
+  if (b.ai.splitThresholds.length && b.hp <= b.ai.splitThresholds[0]) {
+    b.ai.splitThresholds.shift();   // quitar ese umbral
+    b.ai.splitStage++;              // avanzar etapa
+
+    // cantidad según etapa: 2, 4, 8, 12, 16, 20, 24, 28, 32
+    const spawnTable = [2, 4, 8, 16, 30, 50, 80, 130, 240];
+    const spawnCount = spawnTable[Math.min(b.ai.splitStage-1, spawnTable.length-1)];
+
+    for (let i = 0; i < spawnCount; i++) {
+      const c = ENEMY_COLORS[Math.floor(rand(0, ENEMY_COLORS.length))];
+      const speed = rand(80, 130); // ← velocidad aleatoria por enemigo
+      const m = {
+        speed,
+        x: b.x + rand(-160, 160),
+        y: b.y + rand(-160, 160),
+        r: 22,
+        color: c,
+        hp: 950,
+        maxHp: 750,
+        vx: rand(-2000, 2000),
+        vy: rand(-2000, 2000),
+        ai: { flank: rand(-0.4, 0.4), zig: 0.5 }
+      };
+      state.enemies.push(m);
+    }
+  }
+  break;
+
+
+
+      case 'teleport': {
+  // 1) Punto de destino cerca del jugador (~300px) con aviso previo
+  const dist = 250;
+  let nx, ny;
+  for (let tries=0; tries<10; tries++){
+    const ang = rand(0, TAU);
+    nx = player.x + Math.cos(ang)*dist;
+    ny = player.y + Math.sin(ang)*dist;
+    if (Math.hypot(nx - player.x, ny - player.y) >= 180) break;
+  }
+  ring(nx, ny, 42, 'rgba(180, 30, 30, 0.65)');
+
+  // 2) Spawning escalonado de fracturas: muchas, pero no todas de golpe
+  const totalBars = Math.floor(rand(1, 3));  // total a lo largo de varios segundos
+  const lifeMs = 27000;                        // viven ~27s
+  let spawned = 0;
+
+  const spawnOne = ()=>{
+    if (spawned >= totalBars) return;
+    spawned++;
+
+    // Fractura larga cerca del punto de teleport
+    const ang = rand(0, TAU);
+    const len = rand(220, 360);
+    const thick = 22;
+
+    // Centro alrededor del destino, con leve variación
+    const cx = nx + Math.cos(ang)*rand(30, 170);
+    const cy = ny + Math.sin(ang)*rand(30, 170);
+    const hx = Math.cos(ang)*len/2, hy = Math.sin(ang)*len/2;
+
+    // Movimiento MUY lento (similar a esfera), dirección estable
+    const speed = 31; // px/s (ajusta; esfera usaba ~36)
+    const driftA = ang + rand(-1.1, 1.1); // que no sea estrictamente paralelo
+    const vx = Math.cos(driftA)*speed;
+    const vy = Math.sin(driftA)*speed;
+
+    barriers.push({
+      x1: cx - hx, y1: cy - hy,
+      x2: cx + hx, y2: cy + hy,
+      thick: thick,
+      until: now() + lifeMs,
+      vx, vy,
+      lastHitAt: 0
+    });
+
+    // Programa el siguiente spawn (350–700 ms)
+    if (spawned < totalBars){
+      setTimeout(spawnOne, Math.floor(rand(350, 700)));
+    }
+  };
+  spawnOne();
+
+  // 3) Teletransportarse tras un aviso (no daña directamente)
+  setTimeout(()=>{ b.x = nx; b.y = ny; }, 500);
+  b.ai.next = now() + 1200 + rand(-400, 800);
+  break;
+}
+
+
+
+case 'slowField': {
+  // 1) Spawnea 2–3 beams tipo Theremín anclados al boss
+  const beams = 0 + Math.floor(Math.random()*2); // 2 ó 3
+  const DURATION = 4500; // ms que dura el patrón (coincide con until de los beams)
+  for (let i=0; i<beams; i++) {
+    thereminBeams.push({
+      x: b.x, y: b.y, anchor: b,
+      ang: Math.atan2(player.y-b.y, player.x-b.x) + rand(-0.6, 0.6),
+      len: 250 + rand(-30, 20),
+      thick: 22 + rand(-4, 4),
+      speed: rand(-1.5, 1.5),
+      until: now() + DURATION,
+      hitEvery: 150,
+      nextHitAt: 0,
+      color: { glow:'#8fe3ff', core:'rgba(150,220,255,0.8)' }
+    });
+  }
+
+  // 2) CHASER: durante DURATION, aplica impulsos hacia el jugador (solo este boss)
+  //    No modifica el resto del AI; usa un setInterval local que se autolimita.
+  const CHASE_TICK = 120;     // ms entre impulsos
+  const CHASE_ACCEL = 240;    // "fuerza" del empuje (sube para más agresivo)
+  const MAX_PUSHES = Math.ceil(DURATION / CHASE_TICK);
+  let pushes = 0;
+
+  const chaseTimer = setInterval(() => {
+    // cortar si muere o se excede el tiempo
+    if (!b || b.hp <= 0 || pushes >= MAX_PUSHES) {
+      clearInterval(chaseTimer);
+      return;
+    }
+    pushes++;
+
+    const a = Math.atan2(player.y - b.y, player.x - b.x);
+    // impulsa un poco su velocidad hacia el jugador
+    // (factor 0.08 convierte aceleración a delta-v suave por tick)
+    b.vx += Math.cos(a) * CHASE_ACCEL * 0.08;
+    b.vy += Math.sin(a) * CHASE_ACCEL * 0.08;
+
+    // recorte suave para que no se dispare el speed
+    const sp = Math.hypot(b.vx, b.vy);
+    const cap = 220; // velocidad máxima deseada durante la persecución
+    if (sp > cap) { b.vx *= cap/sp; b.vy *= cap/sp; }
+  }, CHASE_TICK);
+
+  // apagado de seguridad por tiempo (por si acaso)
+  setTimeout(() => clearInterval(chaseTimer), DURATION + 50);
+
+  break;
+}
+
+
+case 'beam': {
+  // --- timing corto para parecer constante ---
+  const jitter = rand(-100, 100);
+  b.ai.next = now() + 1800 + jitter; // cada ~0.8s lanza un beam
+
+  // ----- APUNTADO INEXACTO -----
+  if (b.ai.beamShots == null) b.ai.beamShots = 0;
+  if (b.ai.beamBias == null) b.ai.beamBias = rand(-DEG(10), DEG(10));
+
+  b.ai.beamShots++;
+  if (b.ai.beamShots % 3 === 0) {
+    b.ai.beamBias = rand(-DEG(12), DEG(12)); // cambia el error cada 3 activaciones
+  }
+
+  const wobble = Math.sin(now()/200) * DEG(3); // oscilación leve
+  const aBase = toPlayer + b.ai.beamBias + wobble;
+
+  // --- UN SOLO BEAM POTENTE ---
+  const projSpeed = 900, life = 1200, dmg = 90;  // más rápido, más daño
+  const thick = 48; // grosor visual (si lo dibujas distinto)
+
+  for (let k=0; k<20; k++){ // varios ticks rápidos → se ve como un haz continuo
+    setTimeout(()=>{
+      state.bullets.push({
+        x:b.x, y:b.y,
+        vx:Math.cos(aBase)*projSpeed,
+        vy:Math.sin(aBase)*projSpeed,
+        life, dmg, owner:'boss',
+        beam:true, thick
+      });
+    }, k*25); // cada 25ms un proyectil → ~0.5s de “beam sostenido”
+  }
+
+  break;
+}
+
+
+
+      case 'megaMix': {
+  const t = now();
+  // 3.1 — Teleport independiente (opcional)
+  if (b.ai.nextTeleport && t > b.ai.nextTeleport) {
+    b.x = rand(60, canvas.width-60);
+    b.y = rand(60, canvas.height-60);
+    b.ai.nextTeleport = t + MEGAMIX_CONFIG.teleportEvery + rand(-MEGAMIX_CONFIG.teleportJitter, MEGAMIX_CONFIG.teleportJitter);
+  }
+
+  // 3.2 — Disparar CADA habilidad cuando llegue su reloj
+  const toPlayer = Math.atan2(player.y-b.y, player.x-b.x);
+
+  // RADIAL
+  if (t > b.ai.megamixNext.radial) {
+    for (let i=0;i<18;i++){
+      const a=i*TAU/18;
+      state.bullets.push({x:b.x,y:b.y,vx:Math.cos(a)*300,vy:Math.sin(a)*300,life:1500,dmg:16,owner:'boss'});
+    }
+    b.ai.megamixNext.radial = t + MEGAMIX_CONFIG.radial.interval + rand(-MEGAMIX_CONFIG.radial.jitter, MEGAMIX_CONFIG.radial.jitter);
+  }
+
+  // SPIN STREAM
+  if (t > b.ai.megamixNext.spinStream) {
+    b.ai.phase = (b.ai.phase||0) + DEG(25);
+    const a = toPlayer + b.ai.phase;
+    for(let i=-1;i<=1;i++){
+      const aa = a + i*DEG(6);
+      state.bullets.push({x:b.x,y:b.y,vx:Math.cos(aa)*380,vy:Math.sin(aa)*380,life:1400,dmg:14,owner:'boss'});
+    }
+    b.ai.megamixNext.spinStream = t + MEGAMIX_CONFIG.spinStream.interval + rand(-MEGAMIX_CONFIG.spinStream.jitter, MEGAMIX_CONFIG.spinStream.jitter);
+  }
+
+  // REGEN SHIELD
+  if (t > b.ai.megamixNext.regenShield) {
+    b.hp = Math.min(b.maxHp, b.hp + 220);
+    for(let i=0;i<12;i++){
+      const ar=i*TAU/12;
+      state.bullets.push({x:b.x,y:b.y,vx:Math.cos(ar)*260,vy:Math.sin(ar)*260,life:1200,dmg:14,owner:'boss'});
+    }
+    b.ai.megamixNext.regenShield = t + MEGAMIX_CONFIG.regenShield.interval + rand(-MEGAMIX_CONFIG.regenShield.jitter, MEGAMIX_CONFIG.regenShield.jitter);
+  }
+
+  // HOMING ROCKETS
+  if (t > b.ai.megamixNext.homingRockets) {
+    for(let i=0;i<3;i++){
+      const ah = toPlayer + rand(-0.2, 0.2);
+      state.missiles.push({x:b.x,y:b.y,vx:Math.cos(ah)*260,vy:Math.sin(ah)*260,life:1800,dmg:60,owner:'boss',homing:true});
+    }
+    b.ai.megamixNext.homingRockets = t + MEGAMIX_CONFIG.homingRockets.interval + rand(-MEGAMIX_CONFIG.homingRockets.jitter, MEGAMIX_CONFIG.homingRockets.jitter);
+  }
+
+  // DASH + MINAS
+  if (t > b.ai.megamixNext.dashMines) {
+    b.vx = Math.cos(toPlayer)*260;
+    b.vy = Math.sin(toPlayer)*260;
+    for(let i=0;i<4;i++){
+      const ang=rand(0,TAU);
+      enemyMines.push({x:b.x+Math.cos(ang)*40,y:b.y+Math.sin(ang)*40,r:10,life:9000});
+    }
+    b.ai.megamixNext.dashMines = t + MEGAMIX_CONFIG.dashMines.interval + rand(-MEGAMIX_CONFIG.dashMines.jitter, MEGAMIX_CONFIG.dashMines.jitter);
+  }
+
+  // BEAM
+  if (t > b.ai.megamixNext.beam) {
+    const a3 = toPlayer;
+    for(let k=0;k<18;k++){
+      setTimeout(()=>{
+        state.bullets.push({x:b.x,y:b.y,vx:Math.cos(a3)*520,vy:Math.sin(a3)*520,life:900,dmg:28,owner:'boss'});
+      }, k*30);
+    }
+    b.ai.megamixNext.beam = t + MEGAMIX_CONFIG.beam.interval + rand(-MEGAMIX_CONFIG.beam.jitter, MEGAMIX_CONFIG.beam.jitter);
+  }
+
+  // En MegaMix no uses b.ai.next; salimos aquí.
+  break;
+}
+    }
+
+  }
+}
+
+function drawEnemyMine(m){
+  ctx.save(); ctx.translate(m.x,m.y);
+  ctx.fillStyle='#ff9b9b'; ctx.beginPath(); ctx.arc(0,0,8,0,TAU); ctx.fill();
+  ctx.fillStyle='#5a1010';
+  for(let i=0;i<6;i++){ const a=i*TAU/6; ctx.fillRect(Math.cos(a)*8,Math.sin(a)*8,3,3); }
+  ctx.restore();
+}
+
+// ===== Drops y powerups =====
+function dropFromEnemy(x,y){
+  if(Math.random()<0.3){
+    const t=Math.random();
+    let type='heal';
+    if(t<0.45) type='heal'; else if(t<0.85) type='shield'; 
+    state.powerups.push({x,y,r:12,type});
+  }
+}
+function drawPowerup(p){
+  ctx.save(); ctx.translate(p.x,p.y); ctx.globalAlpha=.95;
+  ctx.strokeStyle='#fff'; ctx.lineWidth=1.2; ctx.beginPath(); ctx.arc(0,0,p.r,0,TAU); ctx.stroke();
+  ctx.font='bold 12px system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle';
+  let L='?'; if(p.type==='heal') L='+'; if(p.type==='shield') L='E';
+  ctx.fillStyle='#fff'; ctx.fillText(L,0,0); ctx.restore();
+}
+function pickPower(p){
+  if(p.type==='heal'){ const inc=20; player.hp=clamp(player.hp+inc,0,player.maxHp); }
+  if(p.type==='shield'){ player.shieldLayers=clamp(player.shieldLayers+1,0,2); }
+}
+
+// ===== Temporales (un solo slot + drops persistentes) =====
+const TEMP_POOL = [
+  { key:'powershot',  label:'Power Shot (+10 niveles, 0.5s)',  weight: 4 },
+  { key:'pushsphere', label:'Push Sphere (empuje)',            weight: 5 },
+  { key:'teleport',   label:'Teleport (burbuja 2s)',         weight: 3.5 },
+  { key:'minipiano',  label:'Pianito',                         weight: 1 },
+  { key:'pentatrap',  label:'Pentatrampa (apaga IA 4.5s)',     weight: 3 } // 👈 NUEVO 
+];
+
+const TEMP_DROP_CHANCE = 0.85; // probabilidad de que spawnee 1 por ola
+
+state.tempDrops = [];            // [{x,y,r,spec}] en el mapa (persisten)
+state.tempHeld  = null;          // {key,label} en inventario
+state.tempDroppedThisWave = false;
+
+// ÚNICA burbuja de teleport (no array)
+state.teleBubble = null; // {x,y,r,until,color}
+
+// Pentatrampas (cada una “posee” a un enemigo)
+state.pentaTraps = []; // [{cx,cy,r,until,enemy,angle,spin,color}]
+
+
+// === HUD de temporales con ícono y color ===
+function setTempHud(){
+  if (!ui || !ui.tempHud) return;
+
+  // cache para no re-renderizar si no cambió
+  const curKey = state.tempHeld ? state.tempHeld.key : null;
+  if (state._tempHudKey === curKey && ui._tempIconDrawn) return;
+  state._tempHudKey = curKey;
+
+  // paleta por power
+  const TEMP_UI = {
+    powershot:  { bg:'rgba(55, 9,153,0.18)',  border:'rgba(55, 9,153,0.85)' },
+    pushsphere: { bg:'rgba(85,67,247,0.18)',  border:'rgba(85,67,247,0.85)' },
+    teleport:   { bg:'rgba(0,255,217,0.16)',  border:'rgba(0,255,217,0.85)' },
+    minipiano:  { bg:'rgba(255,255,255,0.08)',border:'rgba(255,255,255,0.25)' },
+    pentatrap:  { bg:'rgba(0,255,217,0.12)',  border:'rgba(0,255,217,0.85)' } // 👈
+
+  };
+  const TEMP_LABELS = {
+    powershot:  '+25 Power Shot',
+    pushsphere: 'Push Wall',
+    teleport:   'Teleport',
+    minipiano:  'Pianitos',
+    pentatrap:  'Pentatrampa' // 👈
+  };
+
+  if (!state.tempHeld){
+    ui.tempHud.style.background = 'var(--ui)';
+    ui.tempHud.style.borderColor = 'rgba(255,255,255,.15)';
+    ui.tempHud.innerHTML = '<span class="tiny">Temporales: (ninguno)</span>';
+    ui._tempIconDrawn = true;
+    return;
+  }
+
+  const key = state.tempHeld.key;
+  const uiCol = TEMP_UI[key] || { bg:'rgba(255,255,255,0.08)', border:'rgba(255,255,255,0.25)' };
+  const label = TEMP_LABELS[key] || state.tempHeld.label || key;
+
+  ui.tempHud.style.background = uiCol.bg;
+  ui.tempHud.style.borderColor = uiCol.border;
+
+  // mini canvas para dibujar el ícono
+  ui.tempHud.innerHTML = `
+    <div class="row" style="pointer-events:auto">
+      <canvas id="tempIcon" width="40" height="40" style="width:40px;height:40px;border-radius:8px; background:rgba(0,0,0,.18)"></canvas>
+      <div>
+        <div class="tiny" style="opacity:.8">Temporal [Q]</div>
+        <div style="font-weight:700">${label}</div>
+      </div>
+    </div>
+  `;
+
+  // dibujar el ícono según el power
+  const c = document.getElementById('tempIcon');
+  if (!c) return;
+  const g = c.getContext('2d');
+  const TAU = Math.PI*2;
+  g.setTransform(1,0,0,1,0,0);
+  g.clearRect(0,0,c.width,c.height);
+  g.translate(c.width/2, c.height/2);
+
+  const d = { r: 12 };
+
+  if (key === 'powershot'){
+    // bala morada (centro translúcido) con borde fino y “+25”
+    const h = d.r * 2.2, half = d.r * 0.8, topCy = -h/2 + half;
+    g.fillStyle = 'rgba(56,28,199,0.62)';
+    g.beginPath();
+    g.moveTo(-half,  h/2);
+    g.lineTo(-half,  topCy);
+    g.arc(0, topCy, half, Math.PI, 0, false);
+    g.lineTo( half,  h/2);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = 'rgb(55,9,153)';
+    g.lineWidth = 1.5;
+    g.stroke();
+
+    g.fillStyle = '#efeaff';
+    g.font = 'bold 10px system-ui';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('+25', 0, 0);
+  }
+  else if (key === 'pushsphere'){
+    // aro violeta con “P”
+    g.fillStyle = 'rgba(85,67,247,0.22)';
+    g.beginPath(); g.arc(0,0,d.r,0,TAU); g.fill();
+    g.strokeStyle = 'rgba(85,67,247,0.9)';
+    g.lineWidth = 1.5;
+    g.beginPath(); g.arc(0,0,d.r-0.75,0,TAU); g.stroke();
+
+    g.fillStyle = '#0b0f1c';
+    g.beginPath(); g.arc(0,0,d.r*0.55,0,TAU); g.fill();
+
+    g.fillStyle = '#efeaff';
+    g.font = 'bold 12px system-ui';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('P', 0, 0);
+  }
+  else if (key === 'teleport'){
+    // infinito celeste: bordes sólidos, centro translúcido, “T” en el lazo grande
+    const col = 'rgb(0,255,217)';
+    const fill = 'rgba(0,255,217,0.14)';
+    const bigR = d.r * 0.95, smallR = d.r * 0.58;
+    const thick = 0.4*Math.max(2, d.r * 0.45);
+    const cx = (bigR + smallR) * 0.52;
+
+    // relleno
+    g.fillStyle = fill;
+    g.beginPath(); g.arc(-cx,0,bigR,0,TAU); g.arc(cx,0,smallR,0,TAU); g.fill();
+
+    // bordes
+    g.strokeStyle = col; g.lineWidth = thick; g.lineCap = 'round';
+    g.beginPath(); g.arc(-cx,0,bigR - thick/2,0,TAU); g.stroke();
+    g.beginPath(); g.arc( cx,0,smallR - thick/2,0,TAU); g.stroke();
+
+    // T
+    g.fillStyle = '#0b0f1c';
+    g.font = 'bold 12px system-ui';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('T', -cx, 0);
+  }
+  else if (key === 'minipiano'){
+  // blob negro con núcleo blanco y glow violeta
+  g.shadowBlur = 7; g.shadowColor = 'rgb(85,67,247)';
+  g.fillStyle = '#0b0b0f';
+  g.beginPath(); g.arc(0,0,d.r,0,TAU); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.85)';
+  g.lineWidth = 1.8;
+  g.beginPath(); g.arc(0,0,d.r*0.84,0,TAU); g.stroke();
+  g.fillStyle = '#ffffff';
+  g.beginPath(); g.arc(0,0,d.r*0.35,0,TAU); g.fill();
+}
+  else if (key === 'pentatrap'){
+  // pentágono celeste con glow suave
+  const R = d.r * 0.95;
+  g.shadowBlur = 8; g.shadowColor = 'rgb(0,255,217)';
+  g.strokeStyle = 'rgb(0,255,217)'; g.lineWidth = 1.8;
+  g.fillStyle = 'rgba(0,255,217,0.14)';
+  g.beginPath();
+  for (let i=0;i<5;i++){
+    const a = -Math.PI/2 + i*(Math.PI*2/5);
+    const x = Math.cos(a)*R, y = Math.sin(a)*R;
+    if (!i) g.moveTo(x,y); else g.lineTo(x,y);
+  }
+  g.closePath(); g.fill(); g.stroke();
+}
+  ui._tempIconDrawn = true;
+}
+
+
+
+// ===== Permanentes (aleatorios) + transición protegida =====
+const PERMA_OPTIONS=[
+  {key:'lines', label:'Cañón delantero +1', cond:()=>player.multiLines<12, apply:()=>player.multiLines++},
+  {key:'missiles', label:'Lanza-misiles traseros +1', cond:()=>player.backLaunchers<4, apply:()=>player.backLaunchers++},
+  {key:'cello', label:'Chelo colaborador', cond:()=>cellos.length<1, apply:()=>{spawnCello();}},
+  {key:'piano', label:'Piano colaborador', cond:()=>!piano, apply:()=>{spawnPiano();}},
+  {key:'ability', label:'Habilidad (E)', cond:()=>true, apply:()=>{
+  // Desbloquea si no estaba, o sube nivel si ya la tienes
+  if(!player.ability.unlocked){
+    player.ability.unlocked = true;
+    player.ability.level = 1;
+    player.ability.colorT = 0.15;         // primer toque ya tiñe un poco
+  }else{
+    player.ability.level = Math.min(player.ability.level + 1, 20); // cap opcional
+    // empuja el color un poco hacia naranja cada vez
+    player.ability.colorT = Math.min(1, player.ability.colorT + 0.07);
+  }
+  // feedback visual
+  floatText(`Habilidad L${player.ability.level||1}`, player.x, player.y-30, '#ffa751');
+}},
+
+  {key:'upgrade', label:'Mejorar aliados', cond:()=>true, apply:()=>{ if(cellos.length){ const i=Math.floor(Math.random()*cellos.length); player.perma.celloLv[i]=(player.perma.celloLv[i]||1)+1; } if(piano){ player.perma.pianoLv=Math.min((player.perma.pianoLv||1)+1,5); } }}
+];
+function grantRandomPermaOnce(){
+  if(state.clearedAt) return;
+  state.clearedAt=now();
+  const pool=PERMA_OPTIONS.filter(o=>o.cond());
+  const pick= pool[Math.floor(Math.random()*pool.length)]||PERMA_OPTIONS[PERMA_OPTIONS.length-1];
+  pick.apply();
+  player.maxHp+=5;
+  floatText(`Permanente: ${pick.label}`, player.x, player.y-24,'#ffd36b');
+  state.nextWaveAt = state.clearedAt + 1000; // 1s cooldown de transición
+}
+
+// ===== Kill & score =====
+function killEnemy(e,fromAbility=false){
+  const isBoss = !!e.name;
+
+  state.score+= fromAbility?60:40;
+  if(player.ability.unlocked){
+    const t=now(); const rem=Math.max(0, player.ability.cdUntil - t);
+    player.ability.cdUntil = t + Math.max(0, rem - 700);
+  }
+  dropFromEnemy(e.x,e.y);
+  e.hp=-9999;
+  if(isBoss){ state.bossesDefeated++; }
+}
+
+// ===== Aliados =====
+
+function spawnCello(){
+  // Si ya hay 1 chelo, no spawnear otro
+  if (cellos.length >= 1) return null;
+  const c = {
+    // posición/estado inicial
+    x: player.x + rand(-80,80),
+    y: player.y + rand(-80,80),
+    r: 32,
+    angle: rand(0, TAU),
+    vx: 0, vy: 0,
+
+    // ====== PARÁMETROS TUNEABLES ======
+    // Distancias/orbita
+    orbitMin: 190,          // distancia objetivo (quiere "cerrar" hacia aquí)
+    orbitMax: 380,          // si se va más allá, empuja fuerte hacia adentro
+    safeMin:  90,           // no se pega más que esto (radio enemigo + margen)
+    orbitTighten: 1.25,     // fuerza de cierre radial (1.0..1.8)
+
+    // Velocidades y control
+    thrust:   player.thrust * 0.15,  // aceleración base del chelo
+    turn:     player.turn   * 0.30,  // giro por segundo (más ágil que antes)
+    drag:     0.996,
+    maxSpeed: player.maxSpeed * 0.30,
+    tangentK: 1.05,                  // cuánto empuja en la tangente (0.7..1.4)
+
+    // Disparo lateral
+    fireRate:      player.fireRate * 1.45, // cadencia (ms base menor = dispara más)
+    bulletSpeed:   480,                    // velocidad del misil
+    missileLifeMs: 1300,                   // VIDA del proyectil
+    missileDmg:    56,                     // daño base por misil
+
+    // Geometría de disparo por lado
+    sideLaunchers:   2,   // hileras por lado
+    laneSpacing:     10,  // separación entre hileras a lo largo del casco
+    sideSpreadDegL:  10,  // ANGULO del CONO lado IZQUIERDO
+    sideSpreadDegR:  14,  // ANGULO del CONO lado DERECHO
+
+    _last: 0
+  };
+  cellos.push(c);
+}
+
+function spawnPiano(){
+  piano={ x:player.x+rand(-80,80), y:player.y+rand(-80,80), r:26, angle:player.angle, // seguir ángulo jugador
+    vx:0, vy:0, thrust:player.thrust*0.19, turn:player.turn*0.76, drag:0.997, maxSpeed:player.maxSpeed*0.32, // más lento
+    fireRate:player.fireRate*1.9, bulletSpeed:player.bulletSpeed*0.95, level:1, extraLines:0 }; // puede mejorar líneas
+}
+function spawnMiniPiano(){
+  const tNow = now();
+
+  // ================== PARÁMETROS DEL PIANITO (AJUSTA AQUÍ) ==================
+  const LIFE_MS      = 7000;     // ⏱ Duración total vivo (7 s)
+  const SIZE_R       = 11;       // ⚫ Radio (más chico que el piano normal ~26)
+  const LANES        = 3;        // 🔫 Cantidad de líneas de disparo
+  const SPREAD_DEG   = 6;        // 🔧 Apertura del cono entre líneas
+  const RATE_MS      = 130;      // ⏱ Cadencia base (menor = más rápido)
+  const BULLET_SPEED = 780;      // 🚀 Velocidad del proyectil
+  const BULLET_LIFE  = 210;      // 🕒 “vida” del proyectil (ms → alcance)
+  const BULLET_DMG   = 25;       // 💥 Daño por bala (más que el piano normal)
+  const BULLET_COLOR = '#a56bff';// 🎨 Morado
+
+  const TURN         = 72.6;     // 🔁 Giro (rad/s) – muy rápido
+  const THRUST       = 1700+Math.random()*160;     // 🏎️ Aceleración
+  const DRAG         = 0.96+Math.random()*0.015;     // 🧽 “rozamiento” (menos rozamiento = mantiene speed)
+  const MAX_SPEED    = 10720+Math.random()*1000;    // 🚀 Tope de velocidad
+
+  // Separación entre cañones a lo largo del frente (teclas)
+  const EMIT_SPACING = 1;        // ↔️ distancia entre orígenes de disparo
+  // ================== FIN PARÁMETROS ==================
+
+  // ====== Spawn aleatorio alrededor del jugador (AJUSTA AQUÍ) ======
+  const SPAWN_RING   = 190;                 // radio medio desde el jugador
+  const SPAWN_JITTER = 70;                 // variación +/- del radio
+  const aRand        = rand(0, TAU);       // ángulo aleatorio 0..2π
+  const dist         = SPAWN_RING + rand(-SPAWN_JITTER, SPAWN_JITTER);
+
+  let px = player.x + Math.cos(aRand) * dist;
+  let py = player.y + Math.sin(aRand) * dist;
+
+  // Mantener dentro del mundo (si tienes wrapPoint)
+  if (typeof wrapPoint === 'function'){
+    const w = wrapPoint(px, py); px = w.x; py = w.y;
+  }
+
+  // Orientación inicial del minipiano:
+  //   - 'outward'  => mira hacia afuera desde el jugador (aRand)
+  //   - 'player'   => copia el ángulo del jugador
+  const ORIENT_MODE = 'outward';           // <<< cambia a 'player' si prefieres
+  const ang = (ORIENT_MODE === 'outward') ? aRand : player.angle;
+
+  const mp = {
+    x: px, y: py,
+    r: SIZE_R,
+    angle: ang,
+    vx: 0, vy: 0,
+    thrust: THRUST,
+    turn: TURN,
+    drag: DRAG,
+    maxSpeed: MAX_SPEED,
+    fireRate: RATE_MS,
+    bulletSpeed: BULLET_SPEED,
+    bulletLife: BULLET_LIFE,
+    bulletDmg: BULLET_DMG,
+    bulletColor: BULLET_COLOR,
+    lanes: LANES,
+    spread: DEG(SPREAD_DEG),
+    emitSpacing: EMIT_SPACING,
+    _last: 0,
+    until: tNow + LIFE_MS
+  };
+
+  miniPianos.push(mp);
+
+  // feedback opcional
+  if (typeof floatText === 'function')
+    floatText('Pianito!', px, py - 22, BULLET_COLOR);
+}
+
+
+
+function updateCellos(dt){
+  const dtS = dt/1000;
+
+  // ====== Parámetros de tuning rápido ======
+  const CFG = {
+    R_DES: 220,           // distancia objetivo de órbita
+    R_BAND: 40,           // zona muerta (no corrige radio dentro de esto)
+    RAD_PUSH: 80,        // fuerza para acercar/alejar (sube si “bombea”)
+    FWD_ACCEL: 0.60,      // factor sobre c.thrust para avance tangencial
+    MAX_SPEED_MUL: 0.30,  // factor sobre c.maxSpeed
+    FIRE_CONE_DEG: -6,    // cono (grados) para que NO sean paralelos
+    MISSILE_SPEED: 380,   // velocidad misiles del chelo
+    MISSILE_LIFE: 1400,   // vida misiles (ms)
+    MISSILE_DMG: 56,      // daño por misil (ajusta a gusto)
+    RATE_BONUS_PER_LV: -0.08 // -8% CD por nivel del chelo
+  };
+
+  // delta toroidal mínima (para wrap correcto)
+  function deltaToroidal(ax, ay, bx, by){
+    let dx = bx - ax, dy = by - ay;
+    const w = canvas.width, h = canvas.height;
+    if (dx >  w/2) dx -= w; else if (dx < -w/2) dx += w;
+    if (dy >  h/2) dy -= h; else if (dy < -h/2) dy += h;
+    return {dx, dy, d: Math.hypot(dx,dy)};
+  }
+
+  for (let k = 0; k < cellos.length; k++){
+    const c   = cellos[k];
+    const lvl = (player.perma.celloLv[k] || 1);
+
+    // ==== Target (enemigo más cercano, toroidal) ====
+    let target = null, bestD = Infinity, bestDx = 0, bestDy = 0;
+    for (const e of state.enemies){
+      if (!e || e.hp <= 0) continue;
+      const {dx, dy, d} = deltaToroidal(c.x, c.y, e.x, e.y);
+      if (d < bestD){ bestD = d; bestDx = dx; bestDy = dy; target = e; }
+    }
+
+    // Si no hay target: vuelve hacia el jugador y orbita alrededor
+    if (!target){
+      const {dx, dy} = deltaToroidal(c.x, c.y, player.x, player.y);
+      const aToP = Math.atan2(dy, dx);
+      // Mantiene el lado elegido mirando al jugador
+      const sideSign = (c.sidePref >= 0) ? +1 : -1;
+      const desired = aToP - sideSign * Math.PI/2;
+      let da = ((desired - c.angle + Math.PI) % (Math.PI*2)) - Math.PI;
+      const turn = c.turn * (1 + 0.05*(lvl-1));
+      c.angle += Math.max(-turn*dtS, Math.min(turn*dtS, da));
+
+      // avance tangencial + control radial suave
+      c.vx += Math.cos(c.angle) * c.thrust * CFG.FWD_ACCEL * dtS;
+      c.vy += Math.sin(c.angle) * c.thrust * CFG.FWD_ACCEL * dtS;
+
+      const d = Math.hypot(dx,dy), rHatX = dx/(d||1), rHatY = dy/(d||1);
+      const err = d - CFG.R_DES;
+      const radPush = CFG.RAD_PUSH * (1 + 0.05*(lvl-1));
+      if (err > CFG.R_BAND){        // muy lejos → ACERCAR
+        c.vx +=  rHatX * radPush * dtS;
+        c.vy +=  rHatY * radPush * dtS;
+      } else if (err < -CFG.R_BAND){ // muy cerca → ALEJAR
+        c.vx -=  rHatX * radPush * dtS;
+        c.vy -=  rHatY * radPush * dtS;
+      }
+      // amortiguación radial
+      const radialVel = c.vx*rHatX + c.vy*rHatY;
+      c.vx -= radialVel * rHatX * 0.35 * dtS;
+      c.vy -= radialVel * rHatY * 0.35 * dtS;
+
+    } else {
+      // ==== Orientación: alinea EL LADO FIJO con el objetivo ====
+      const sideSign = (c.sidePref >= 0) ? +1 : -1; // +1 = lado derecho, -1 = izquierdo
+      const aToT = Math.atan2(bestDy, bestDx);
+      const desired = aToT - sideSign * Math.PI/2; // hace que el lado elegido apunte al target
+      let da = ((desired - c.angle + Math.PI) % (Math.PI*2)) - Math.PI;
+      const turn = c.turn * (1 + 0.06*(lvl-1)); // un pelín más de giro con nivel
+      c.angle += Math.max(-turn*dtS, Math.min(turn*dtS, da));
+
+      // ==== Movimiento: avance tangencial + corrección radial ====
+      // Avance por el morro → dibuja círculos/elipses naturally
+      c.vx += Math.cos(c.angle) * c.thrust * CFG.FWD_ACCEL * dtS;
+      c.vy += Math.sin(c.angle) * c.thrust * CFG.FWD_ACCEL * dtS;
+
+      const d = bestD, rHatX = bestDx/(d||1), rHatY = bestDy/(d||1);
+      const err = d - CFG.R_DES;
+      const radPush = CFG.RAD_PUSH * (1 + 0.05*(lvl-1));
+
+      if (err > CFG.R_BAND){        // muy lejos → ACERCAR
+        c.vx +=  rHatX * radPush * dtS;
+        c.vy +=  rHatY * radPush * dtS;
+      } else if (err < -CFG.R_BAND){ // muy cerca → ALEJAR
+        c.vx -=  rHatX * radPush * dtS;
+        c.vy -=  rHatY * radPush * dtS;
+      }
+
+      // amortiguación radial (suaviza “bombeo”)
+      const radialVel = c.vx*rHatX + c.vy*rHatY;
+      c.vx -= radialVel * rHatX * 0.35 * dtS;
+      c.vy -= radialVel * rHatY * 0.35 * dtS;
+
+      // ==== Fuego por UN solo lado (fijo) ====
+      const rate = c.fireRate * Math.max(0.40, 1 + CFG.RATE_BONUS_PER_LV*(lvl-1));
+      c._last = c._last || 0;
+      if (now() - c._last > rate){
+        c._last = now();
+
+        // dirección base del disparo = normal lateral del lado elegido
+        const baseDir = c.angle + sideSign * Math.PI/2;
+        const cone = (CFG.FIRE_CONE_DEG * Math.PI/180) * 0.5; // ±cone
+
+        // posiciones de montura (dos cañones en ese lado)
+        const fwdX = Math.cos(c.angle), fwdY = Math.sin(c.angle);
+        const sideX = Math.cos(baseDir), sideY = Math.sin(baseDir);
+
+        const sideOff = c.r * 0.95; // cuán “fuera” del casco sale el cañón
+        const along   = c.r * 0.19; // separación a lo largo del casco
+        const mounts = [
+          { x: c.x + fwdX* along + sideX*sideOff, y: c.y + fwdY* along + sideY*sideOff },
+          { x: c.x - fwdX* along + sideX*sideOff, y: c.y - fwdY* along + sideY*sideOff },
+        ];
+
+        // dos misiles con pequeño ángulo para no ser paralelos
+        const speeds = CFG.MISSILE_SPEED;
+        const lifes  = CFG.MISSILE_LIFE;
+        const dmg    = CFG.MISSILE_DMG;
+
+        const angs = [ baseDir - cone, baseDir + cone ];
+        for (let i=0;i<2;i++){
+          const a = angs[i];
+          state.missiles.push({
+            x: mounts[i].x, y: mounts[i].y,
+            vx: Math.cos(a) * speeds,
+            vy: Math.sin(a) * speeds,
+            life: lifes,
+            dmg: dmg,
+            owner: 'cello'
+          });
+        }
+      }
+    }
+
+    // ==== Defensa del chelo (bloqueo prox) ====
+    for (const b of state.bullets){
+      if (b.owner === 'boss'){
+        const {dx, dy, d} = deltaToroidal(c.x, c.y, b.x, b.y);
+        if (d < c.r + 10) b.dead = true;
+      }
+    }
+    for (const m of state.missiles){
+      if (m.owner === 'boss'){
+        const {dx, dy, d} = deltaToroidal(c.x, c.y, m.x, m.y);
+        if (d < c.r + 12) m.dead = true;
+      }
+    }
+
+    // ==== Velocidad, drag y wrap ====
+    const cap = c.maxSpeed * CFG.MAX_SPEED_MUL;
+    const sp  = Math.hypot(c.vx, c.vy);
+    if (sp > cap){ c.vx *= cap/sp; c.vy *= cap/sp; }
+    c.vx *= c.drag; c.vy *= c.drag;
+    c.x += c.vx * dtS; c.y += c.vy * dtS;
+    wrap(c);
+  }
+}
+
+
+
+
+function drawPiano(p){
+  ctx.save();
+  ctx.translate(p.x, p.y);
+
+  // ⬅️ rotamos el dibujo 90° a la IZQUIERDA respecto a p.angle
+  ctx.rotate(p.angle - Math.PI/2);
+
+  // === proporciones (ancho >> alto) ===
+  const W = p.r * 4.2;            // ancho total (horizontal)
+  const H = p.r * 1.35;           // alto (vertical)
+  const R = Math.min(W,H) * 0.18; // radio esquinas
+  const padX = W * 0.06;          // margen lateral de la cama de teclas
+  const keyDepth = H * 0.58;      // “largo” de cada tecla (profundidad)
+  const usableW = W - padX*2;
+
+  // guarda info útil: ahora el FRENTE (teclas) mira en +X del mundo (p.angle)
+  p._geom = {
+    W, H, keyDepth,
+    front: H/2,                   // distancia centro → borde de teclas (para spawn)
+    lateralSpan: usableW,         // ancho util para distribuir “lanes”
+    keyX0: -W/2 + padX,
+    keyX1:  W/2 - padX
+  };
+
+  // === cuerpo (chasis) ===
+  const gBody = ctx.createLinearGradient(-W/2, -H/2, W/2, H/2);
+  gBody.addColorStop(0, '#1a1b21');
+  gBody.addColorStop(1, '#0f1015');
+  ctx.fillStyle = gBody;
+  ctx.strokeStyle = '#2b2f37';
+  ctx.lineWidth = 2;
+
+  // rounded-rect manual (más compatible)
+  ctx.beginPath();
+  ctx.moveTo(-W/2 + R, -H/2);
+  ctx.lineTo( W/2 - R, -H/2);
+  ctx.quadraticCurveTo(W/2, -H/2, W/2, -H/2 + R);
+  ctx.lineTo( W/2,  H/2 - R);
+  ctx.quadraticCurveTo(W/2, H/2, W/2 - R, H/2);
+  ctx.lineTo(-W/2 + R,  H/2);
+  ctx.quadraticCurveTo(-W/2, H/2, -W/2, H/2 - R);
+  ctx.lineTo(-W/2, -H/2 + R);
+  ctx.quadraticCurveTo(-W/2, -H/2, -W/2 + R, -H/2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // === cama de teclas BLANCAS (sigue estando en el borde +Y local del dibujo;
+  //     pero como rotamos -90°, ahora mira hacia +X del mundo) ===
+  const kbX = -W/2 + padX;
+  const kbY =  H/2 - keyDepth;
+
+  const gKeys = ctx.createLinearGradient(0, kbY, 0, H/2);
+  gKeys.addColorStop(0, '#f0f0f0');
+  gKeys.addColorStop(1, '#ffffff');
+  ctx.fillStyle = gKeys;
+  ctx.fillRect(kbX, kbY, usableW, keyDepth);
+
+  // bisel delantero (labio)
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.fillRect(kbX, H/2 - 2, usableW, 2);
+
+  // separadores de blancas
+  ctx.strokeStyle = 'rgba(0,0,0,0.14)';
+  ctx.lineWidth = 1;
+  const whiteKeys = 14;
+  for (let i=1; i<whiteKeys; i++){
+    const x = kbX + (usableW * i / whiteKeys);
+    ctx.beginPath();
+    ctx.moveTo(x, kbY + keyDepth*0.22);
+    ctx.lineTo(x, H/2);
+    ctx.stroke();
+  }
+
+  // === negras: patrón 2–3 repetido ===
+  const blkDepth = keyDepth * 0.62;
+  const blkW     = Math.min(usableW/20, 14);
+  const groupW   = usableW / 5;
+  const yTop     = H/2 - blkDepth;
+
+  ctx.fillStyle   = '#121214';
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth   = 1.2;
+
+  for (let g=0; g<5; g++){
+    const gx = kbX + g*groupW;
+    const two   = [ gx + groupW*0.32, gx + groupW*0.68 ];
+    const g2x   = gx + groupW*0.5;
+    const three = [ g2x + groupW*0.20, g2x + groupW*0.50, g2x + groupW*0.80 ];
+    for (const cx of two.concat(three)){
+      if (cx - blkW/2 < kbX || cx + blkW/2 > kbX + usableW) continue;
+      ctx.beginPath();
+      ctx.rect(cx - blkW/2, yTop, blkW, blkDepth - 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // tira de controles superior
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  const topH = H * 0.16;
+  ctx.fillRect(-W/2 + R*0.8, -H/2 + R*0.4, W - R*1.6, topH);
+
+  // knobs minimos
+  ctx.fillStyle = 'rgba(180,200,255,0.10)';
+  for (let i=0;i<6;i++){
+    const xx = -W/2 + R + 10 + i * ((W - R*2 - 60) / 5);
+    const yy = -H/2 + R*0.4 + topH*0.55;
+    ctx.beginPath();
+    ctx.arc(xx, yy, 3.2, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function updatePiano(dt){
+  if (!piano) return;
+  const dtS = dt/1000;
+
+  // === Aiming/movimiento igual que antes ===
+  const far = state.enemies.reduce(
+    (a,b)=> (a && dist(piano,a)>dist(piano,b)? a:b),
+    state.enemies[0]
+  );
+  if (far){
+    const a = Math.atan2(far.y - piano.y, far.x - piano.x);
+    let da = ((a - piano.angle + Math.PI) % TAU) - Math.PI;
+    piano.angle += clamp(da, -piano.turn*dtS, piano.turn*dtS);
+    piano.vx += Math.cos(piano.angle)*piano.thrust*dtS;
+    piano.vy += Math.sin(piano.angle)*piano.thrust*dtS;
+  }
+  const sp = Math.hypot(piano.vx, piano.vy);
+  if (sp > piano.maxSpeed){ piano.vx *= piano.maxSpeed/sp; piano.vy *= piano.maxSpeed/sp; }
+  piano.vx *= piano.drag; piano.vy *= piano.drag;
+  piano.x += piano.vx*dtS; piano.y += piano.vy*dtS; wrap(piano);
+
+  // === Cadencia ===
+  const rate = piano.fireRate * (1 - 0.08*((player.perma.pianoLv||1)-1));
+  if (!piano._last) piano._last = 0;
+
+  if (now() - piano._last > rate){
+    piano._last = now();
+
+    // ------------------ PARÁMETROS EDITABLES ------------------
+    const CONE_DEG        = 10;  // ← ancho del cono (por lado). SÚBELO/BAJALO aquí
+    const SEPARATION_PCT  = 0.82; // ← 0..1 del ancho del teclado para separar lanes
+    const LATERAL_PAD_PX  = 1;    // ← margen en los bordes del teclado
+    // ----------------------------------------------------------
+
+    const lanes = 4 + (piano.extraLines||0);
+
+    // Geometría del frente (origen) y del ancho útil del teclado
+    const front = (piano._geom && piano._geom.front) || piano.r;                 // distancia centro → borde de teclas
+    const totalSpan = (piano._geom && piano._geom.lateralSpan) || (2.7*piano.r); // ancho “útil” del teclado
+    const span = Math.max(0, totalSpan * SEPARATION_PCT - 2*LATERAL_PAD_PX);
+
+    // Vectores base
+    const fx = Math.cos(piano.angle), fy = Math.sin(piano.angle);                // “frente” (hacia las teclas)
+    const rx = Math.cos(piano.angle + Math.PI/2), ry = Math.sin(piano.angle + Math.PI/2); // “derecha” lateral
+
+    for (let i=0; i<lanes; i++){
+      // tLine va de -1..1 repartiendo las lanes a lo ancho del teclado
+      const tLine = (lanes > 1) ? ( (i - (lanes-1)/2) / ((lanes-1)/2) ) : 0;
+
+      // Lateral (separación). CAMBIA el ancho con SEPARATION_PCT arriba.
+      const lateral = (span/2) * tLine;
+
+      // Ángulo del cono. CAMBIA la apertura con CONE_DEG arriba.
+      const a = piano.angle + DEG(CONE_DEG) * tLine;
+
+      // Origen: frente + desplazamiento lateral (para que no salgan todos del mismo sitio)
+      const bx = piano.x + fx*front + rx*lateral;
+      const by = piano.y + fy*front + ry*lateral;
+
+      state.bullets.push({
+        x: bx, y: by,
+        vx: Math.cos(a) * piano.bulletSpeed +0.05*((player.perma.pianoLv||1)-1),
+        vy: Math.sin(a) * piano.bulletSpeed +0.05*((player.perma.pianoLv||1)-1),
+        life: 700,
+        dmg: 18 + 7*((player.perma.pianoLv||1)-1),
+        owner: 'piano'
+      });
+    }
+  }
+
+  // === Bloqueo de proyectiles enemigos (igual) ===
+  for (const b of state.bullets){
+    if (b.owner === 'boss'){
+      const d = Math.hypot(b.x - piano.x, b.y - piano.y);
+      if (d < piano.r + 12) b.dead = true;
+    }
+  }
+  for (const m of state.missiles){
+    if (m.owner === 'boss'){
+      const d = Math.hypot(m.x - piano.x, m.y - piano.y);
+      if (d < piano.r + 14) m.dead = true;
+    }
+  }
+}
+
+function updateMiniPianos(dt){
+  if (!miniPianos.length) return;
+  const dtS = dt / 1000;
+
+  // ===== AJUSTES DE DISTANCIA (toca acá) =====
+  const KEEP_DIST    = 160;   // si el target está más lejos que esto, AVANZA
+  const BACKOFF_DIST = 120;   // si está más cerca que esto, RETROCEDE
+  const BACKOFF_GAIN = 0.65;  // fuerza relativa de retroceso (0 = solo se detiene)
+  // ===========================================
+
+  for (let i = miniPianos.length - 1; i >= 0; i--){
+    const p = miniPianos[i];
+
+    // Vida
+    if (now() > p.until) { miniPianos.splice(i,1); continue; }
+
+    // Aim → enemigo más cercano
+    const target = state.enemies.reduce((best,e)=> (!best||dist(p,e)<dist(p,best))?e:best, null);
+    if (target){
+      const a = Math.atan2(target.y - p.y, target.x - p.x);
+      let da = ((a - p.angle + Math.PI) % TAU) - Math.PI;
+      p.angle += clamp(da, -p.turn*dtS, p.turn*dtS);
+
+      // ==== Control simple de distancia ====
+      const dx = target.x - p.x, dy = target.y - p.y;
+      const d  = Math.hypot(dx, dy);
+
+      let thrustSign = 0;                // 0 = no empuja (se mantiene)
+      if (d > KEEP_DIST)        thrustSign = 1;           // lejos → avanza
+      else if (d < BACKOFF_DIST) thrustSign = -BACKOFF_GAIN; // muy cerca → retrocede
+
+      p.vx += Math.cos(p.angle) * p.thrust * thrustSign * dtS;
+      p.vy += Math.sin(p.angle) * p.thrust * thrustSign * dtS;
+    } else {
+      // sin target: se apaga levemente
+      p.vx *= 0.9999; p.vy *= 0.9999;
+    }
+
+    // Speed cap + drag
+    const sp = Math.hypot(p.vx, p.vy);
+    if (sp > p.maxSpeed){ p.vx *= p.maxSpeed/sp; p.vy *= p.maxSpeed/sp; }
+    const drag = Math.pow(p.drag, dt / 16.6667);
+    p.vx *= drag; p.vy *= drag;
+
+    // Integración + wrap
+    p.x += p.vx * dtS; p.y += p.vy * dtS; wrap(p);
+
+    // Disparo (morado) con múltiples orígenes en el frente de teclas
+    const t = now();
+    if (t - (p._last||0) > p.fireRate){
+      p._last = t;
+
+      const start = -(p.lanes - 1)/2;
+      const frontA = p.angle - Math.PI/2; // lado de las teclas
+
+      for (let k=0; k<p.lanes; k++){
+        const rowOff = (start + k) * p.emitSpacing;  // ← separa orígenes (cámbialo en spawn: emitSpacing)
+        const bx = p.x + Math.cos(frontA) * (p.r*0.09);
+        const by = p.y + Math.sin(frontA) * (p.r*0.09);
+
+        // desplaza cada “boquilla” a lo largo del frente (eje largo del piano)
+        const nx = Math.cos(p.angle), ny = Math.sin(p.angle);
+        const ex = bx + nx * rowOff;
+        const ey = by + ny * rowOff;
+
+        // abanico respecto a su forward (abre/cierra en spawn: SPREAD_DEG)
+        const a = p.angle + (start + k) * p.spread;
+
+        state.bullets.push({
+          x: ex, y: ey,
+          vx: Math.cos(a) * p.bulletSpeed,
+          vy: Math.sin(a) * p.bulletSpeed,
+          life: p.bulletLife,
+          dmg: p.bulletDmg,
+          owner: 'miniPiano',
+          color: p.bulletColor
+        });
+      }
+    }
+
+    // Bloqueo básico de proyectiles enemigos
+    for (const b of state.bullets){
+      if (b.owner === 'boss' && Math.hypot(b.x - p.x, b.y - p.y) < p.r + 10) b.dead = true;
+    }
+    for (const m of state.missiles){
+      if (m.owner === 'boss' && Math.hypot(m.x - p.x, m.y - p.y) < p.r + 12) m.dead = true;
+    }
+  }
+}
+
+
+// ===== Colisiones / envolvente =====
+function wrap(o,bullet=false){
+  const m=bullet?2:0;
+  if(o.x<m) o.x+=canvas.width; else if(o.x>canvas.width-m) o.x-=canvas.width;
+  if(o.y<m) o.y+=canvas.height; else if(o.y>canvas.height-m) o.y-=canvas.height;
+}
+function dist(a,b){ return Math.hypot(a.x-b.x,a.y-b.y); }
+
+// ===== Update =====
+function update(dt){
+  const dtS=dt/1000;
+  // controles
+  if(state.keys.has('ArrowLeft')||state.keys.has('a')||state.keys.has('A')) player.angle-=player.turn*dtS;
+  if(state.keys.has('ArrowRight')||state.keys.has('d')||state.keys.has('D')) player.angle+=player.turn*dtS;
+  if(state.keys.has('ArrowUp')||state.keys.has('w')||state.keys.has('W')){
+    player.vx+=Math.cos(player.angle)*player.thrust*dtS; player.vy+=Math.sin(player.angle)*player.thrust*dtS;
+  }
+if(player.firing){
+  fireForward();
+  if(player.backLaunchers>0) fireBackMissiles();
+}
+  const sp = Math.hypot(player.vx, player.vy);
+  if (sp > player.maxSpeed) {
+    player.vx *= player.maxSpeed / sp;
+    player.vy *= player.maxSpeed / sp;
+  }
+
+  // ✅ Drag independiente del FPS
+  const drag = Math.pow(player.drag, dt / 16.6667); // 16.6667ms ≈ 1 frame a 60fps
+  player.vx *= drag;
+  player.vy *= drag;
+
+  player.x += player.vx * dtS;
+  player.y += player.vy * dtS;
+  wrap(player);
+
+
+  // === Temporales: recogida (no caducan; si ya llevas uno, se REEMPLAZA) ===
+for (let i = state.tempDrops.length - 1; i >= 0; i--){
+  const d = state.tempDrops[i];
+  if (dist(player, d) < player.r + d.r + 3){
+    const prev = state.tempHeld;
+    state.tempHeld = { key: d.spec.key, label: d.spec.label };
+    setTempHud();
+    floatText(prev ? `Reemplazado por: ${d.spec.label}` : `Temporal: ${d.spec.label} [Q]`,
+              player.x, player.y - 28, '#ffd36b');
+    state.tempDrops.splice(i,1);
+  }
+}
+// === Tele-burbuja única: protección y expiración ===
+if (state.teleBubble){
+  const b = state.teleBubble;
+  const tnow = now();
+  const dtS_loc = dt/1000;
+
+  // 1) Bloquear balas y misiles del boss
+  for (const blt of state.bullets){
+    if (blt.owner === 'boss' && Math.hypot(blt.x - b.x, blt.y - b.y) < b.r + 6) blt.dead = true;
+  }
+  for (const ms of state.missiles){
+    if (ms.owner === 'boss' && Math.hypot(ms.x - b.x, ms.y - b.y) < b.r + 8) ms.dead = true;
+  }
+
+  // 2) Repeler enemigos/bosses
+  for (const e of state.enemies){
+    const dx = e.x - b.x, dy = e.y - b.y;
+    const d  = Math.hypot(dx, dy);
+    const limit = b.r + (e.r || 18);
+    if (d < limit){
+      const nx = dx / (d || 1), ny = dy / (d || 1);
+
+      // empuje posicional
+      const pen = limit - d;
+      const PUSHK = 6.2;
+      const posPush = pen * PUSHK + 0.8;
+      e.x += nx * posPush; e.y += ny * posPush;
+
+      // impulso de velocidad hacia fuera
+      const IMP = 980;
+      e.vx = (e.vx || 0) + nx * IMP * dtS_loc;
+      e.vy = (e.vy || 0) + ny * IMP * dtS_loc;
+
+      // amortiguación tangencial suave (reduce resbalón en el borde)
+      const vtx = e.vx - ((e.vx*nx + e.vy*ny) * nx);
+      const vty = e.vy - ((e.vx*nx + e.vy*ny) * ny);
+      const T_DAMP = 0.86;
+      e.vx = (e.vx - vtx) + vtx * T_DAMP;
+      e.vy = (e.vy - vty) + vty * T_DAMP;
+    }
+  }
+
+  // 3) Caducar
+  if (tnow > b.until) state.teleBubble = null;
+}
+
+// === Pentatraps: mantener congelado y dentro del polígono ===
+for (let i = state.pentaTraps.length - 1; i >= 0; i--){
+  const t = state.pentaTraps[i];
+  const e = t.enemy;
+  if (!e || e.hp <= 0 || now() > t.until){ state.pentaTraps.splice(i,1); continue; }
+
+  // re-aplicar “frozen” hasta que expire
+  e.ai = e.ai || {};
+  e.ai.frozenUntil = Math.max(e.ai.frozenUntil || 0, t.until);
+
+  // frenar movimiento
+  e.vx = (e.vx || 0) * 0.85;
+  e.vy = (e.vy || 0) * 0.85;
+
+  // mantener dentro (clip hacia adentro si se escapa)
+  const dx = e.x - t.cx, dy = e.y - t.cy;
+  const d = Math.hypot(dx,dy), limit = t.r * 0.72;
+  if (d > limit){
+    const nx = dx / (d || 1), ny = dy / (d || 1);
+    e.x = t.cx + nx * limit * 0.98;
+    e.y = t.cy + ny * limit * 0.98;
+    e.vx -= nx * 140 * (dt/1000);
+    e.vy -= ny * 140 * (dt/1000);
+  }
+}
+
+
+// === Barreras: mover, colisionar y caducar ===
+for (let i = barriers.length - 1; i >= 0; i--) {
+  const b = barriers[i];
+
+  // mover ambos extremos usando el dtS de update()
+  const vx = (b.vx || 0), vy = (b.vy || 0);
+  b.x1 += vx * dtS; b.y1 += vy * dtS;
+  b.x2 += vx * dtS; b.y2 += vy * dtS;
+
+  if (!b.friendly) {
+    // barrera enemiga: bloquea/daña al jugador como antes
+    resolvePlayerBarrierCollision(b, dt);
+  } else {
+    // barrera aliada: NO afecta al jugador; empuja enemigos y bloquea proyectiles del boss
+
+    // Empuje a enemigos (incluye bosses)
+    for (const e of state.enemies) {
+      const res = pointToSegmentDistance(e.x, e.y, b.x1, b.y1, b.x2, b.y2);
+      const rEff = (b.thick/2) + (e.r || 18);
+      if (res.d < rEff) {
+        const nx = (e.x - res.projx) / (res.d || 1);
+        const ny = (e.y - res.projy) / (res.d || 1);
+
+        // Empuje posicional fuerte
+        const PEN = (rEff - res.d);
+        const P_GAIN = 6.2;
+        const push = PEN * P_GAIN + 0.6;
+        e.x += nx * push; e.y += ny * push;
+
+        // Impulso de velocidad (patada hacia afuera)
+        const vN = (e.vx || 0) * nx + (e.vy || 0) * ny;
+        const IMPULSE = 980;
+        const cancelIn = Math.min(vN, 0);
+        e.vx = (e.vx || 0) + (-cancelIn + 1) * nx * (IMPULSE * dtS);
+        e.vy = (e.vy || 0) + (-cancelIn + 1) * ny * (IMPULSE * dtS);
+
+        // Amortiguación tangencial suave
+        const T_DAMP = 0.86;
+        const vtx = e.vx - ((e.vx*nx + e.vy*ny) * nx);
+        const vty = e.vy - ((e.vx*nx + e.vy*ny) * ny);
+        e.vx = (e.vx - vtx) + vtx * T_DAMP;
+        e.vy = (e.vy - vty) + vty * T_DAMP;
+      }
+    }
+
+    // Bloquear balas y misiles enemigos
+    for (const blt of state.bullets) {
+      if (blt.owner === 'boss') {
+        const r = pointToSegmentDistance(blt.x, blt.y, b.x1, b.y1, b.x2, b.y2);
+        if (r.d < (b.thick/2 + 3)) blt.dead = true;
+      }
+    }
+    for (const ms of state.missiles) {
+      if (ms.owner === 'boss') {
+        const r = pointToSegmentDistance(ms.x, ms.y, b.x1, b.y1, b.x2, b.y2);
+        if (r.d < (b.thick/2 + 6)) ms.dead = true;
+      }
+    }
+  }
+
+  // caducar
+  if (now() > b.until) {
+    barriers.splice(i, 1);
+    continue;
+  }
+}
+
+  updateMiniPianos(dt);
+
+
+  updateCellos(dt); updatePiano(dt);
+
+  for(const b of state.bullets){ b.x+=b.vx*dtS; b.y+=b.vy*dtS; b.life-=dt; if(b.life<=0) b.dead=true; wrap(b,true); }
+  state.bullets=state.bullets.filter(b=>!b.dead);
+  for(const m of state.missiles){
+    if(m.homing && m.owner==='boss'){
+      const a=Math.atan2(player.y-m.y, player.x-m.x);
+      m.vx+=Math.cos(a)*40*dtS; m.vy+=Math.sin(a)*40*dtS;
+      const spm=Math.hypot(m.vx,m.vy); const t=300; if(spm>t){ m.vx*=t/spm; m.vy*=t/spm; }
+    }
+    m.x+=m.vx*dtS; m.y+=m.vy*dtS; m.life-=dt; if(m.life<=0) m.dead=true; wrap(m,true);
+  }
+  state.missiles=state.missiles.filter(m=>!m.dead);
+
+  // daño al jugador por proyectiles del boss / minas enemigas
+  for(const b of state.bullets){ if(b.owner==='boss' && dist(player,b)<player.r+6){ b.dead=true; hitPlayer(b.dmg); } }
+  for(const m of state.missiles){ if(m.owner==='boss' && dist(player,m)<player.r+8){ m.dead=true; hitPlayer(m.dmg); } }
+  for(const em of enemyMines){
+    em.life-=dt; if(em.life<=0) em.dead=true;
+    if(dist(player,em)<player.r+em.r){ em.dead=true; ring(em.x,em.y,26,'rgba(255,120,120,.8)'); hitPlayer(32); }
+  }
+  while(enemyMines.length && enemyMines[0].dead) enemyMines.shift();
+
+  // enemigos
+  for(const e of state.enemies){
+      const frozen = e.ai && e.ai.frozenUntil && now() < e.ai.frozenUntil;
+  if (!frozen){
+    enemyAI(e, dt);
+  } else {
+    // “apagado suave” mientras está congelado
+    e.vx *= 0.90; e.vy *= 0.90;
+  }
+    if(dist(player,e)<player.r+e.r){
+      hitPlayer(24);
+      const a=Math.atan2(player.y-e.y, player.x-e.x);
+      e.x-=Math.cos(a)*16; e.y-=Math.sin(a)*16; wrap(e);
+    }
+    for(const b of state.bullets){
+      if(b.owner!=='boss' && !b.dead && dist(b,e)<e.r+6){ e.hp-=b.dmg; b.dead=true; if(e.hp<=0) killEnemy(e); }
+    }
+    for(const m of state.missiles){
+      if(m.owner!=='boss' && !m.dead && dist(m,e)<e.r+8){ e.hp-=m.dmg; m.dead=true; if(e.hp<=0) killEnemy(e); }
+    }
+  }
+  state.enemies=state.enemies.filter(e=>e.hp>0);
+
+  // esfera
+  spherePhysics(dt);
+
+  // recoger powerups
+  for(const p of state.powerups){ if(dist(player,p)<player.r+p.r+4){ pickPower(p); p.dead=true; } }
+  state.powerups=state.powerups.filter(p=>!p.dead);
+
+  // === Theremin Beams ===
+for (let i = thereminBeams.length - 1; i >= 0; i--) {
+  const tbeam = thereminBeams[i];
+  if (now() > tbeam.until) { thereminBeams.splice(i,1); continue; }
+
+  // Seguir al boss si sigue vivo (se ancla a su posición actual)
+  if (tbeam.anchor && state.enemies.includes(tbeam.anchor)) {
+    tbeam.x = tbeam.anchor.x;
+    tbeam.y = tbeam.anchor.y;
+  }
+
+  // Girar
+  const dtS = dt/1000;
+  tbeam.ang += tbeam.speed * dtS;
+
+  // Segmento del rayo
+  const x1 = tbeam.x, y1 = tbeam.y;
+  const x2 = tbeam.x + Math.cos(tbeam.ang)*tbeam.len;
+  const y2 = tbeam.y + Math.sin(tbeam.ang)*tbeam.len;
+
+  // Colisión con jugador (usa tu pointToSegmentDistance)
+  const { d } = pointToSegmentDistance(player.x, player.y, x1, y1, x2, y2);
+  if (d < (tbeam.thick/2 + player.r)) {
+    const tNow = now();
+    if (!tbeam.nextHitAt || tNow >= tbeam.nextHitAt) {
+      hitPlayer(14);                     // daño por tick
+      tbeam.nextHitAt = tNow + tbeam.hitEvery;
+    }
+  }
+
+  // Bloquear SOLO balas del jugador (deja pasar chelo/piano)
+  for (const blt of state.bullets) {
+    if (blt.owner === 'player') {
+      const res = pointToSegmentDistance(blt.x, blt.y, x1, y1, x2, y2);
+      if (res.d < tbeam.thick/2 + 3) blt.dead = true;
+    }
+  }
+}
+
+
+  // transición entre olas
+  if(state.phase==='combat' && state.enemies.length===0){ grantRandomPermaOnce(); state.phase='cleared'; }
+  if(state.phase==='cleared' && state.nextWaveAt && now()>=state.nextWaveAt){ startNextWave(); }
+
+  updateHUDs(); if(player.hp<=0) return endGame(false);
+}
+
+function hitPlayer(dmg){ if(player.shieldLayers>0){ player.shieldLayers--; } else { player.hp-=dmg; } }
+
+// ===== Render =====
+function render(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  drawGarden();
+
+  for (const tb of thereminBeams) drawThereminBeam(tb);
+
+  for (const t of state.pentaTraps) drawPentaTrap(t);
+
+
+  // jugador + aliados
+  drawViolin({...player, angle:player.angle, shieldLayers:player.shieldLayers});
+  for (const c of cellos) drawCello(c);
+  if(piano) drawPiano(piano);
+  for (const mp of miniPianos) drawPiano(mp);
+
+// balas jugador (azul→morado según nivel/daño)
+ctx.save();
+ctx.lineWidth = 3;
+for (const b of state.bullets){
+  if (b.owner !== 'boss'){
+    const c = b.color || '#9ecbff';   // color por bala (lo define fireForward)
+    ctx.strokeStyle = c;
+    ctx.shadowBlur = 8;
+    ctx.shadowColor = c;
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.x - b.vx*0.02, b.y - b.vy*0.02);
+    ctx.stroke();
+  }
+}
+ctx.restore();
+
+
+  // misiles jugador (naranja)
+  ctx.save(); ctx.strokeStyle='#ffa94d'; ctx.lineWidth=3;
+  for(const m of state.missiles){ if(m.owner!=='boss'){ ctx.beginPath(); ctx.moveTo(m.x,m.y); ctx.lineTo(m.x-m.vx*0.03,m.y-m.vy*0.03); ctx.stroke(); } }
+  ctx.restore();
+
+ctx.restore();
+
+
+  // balas boss (rojas)
+  ctx.save(); ctx.strokeStyle='#ff6b6b'; ctx.lineWidth=3; ctx.shadowBlur=8; ctx.shadowColor='#ff6b6b';
+  for(const b of state.bullets){ if(b.owner==='boss'){ ctx.beginPath(); ctx.moveTo(b.x,b.y); ctx.lineTo(b.x-b.vx*0.02,b.y-b.vy*0.02); ctx.stroke(); } }
+  ctx.restore();
+
+  // misiles boss (negros con glow)
+  ctx.save(); ctx.strokeStyle='#292420'; ctx.lineWidth=3; ctx.shadowBlur=10; ctx.shadowColor='#ffefef';
+  for(const m of state.missiles){ if(m.owner==='boss'){ ctx.beginPath(); ctx.moveTo(m.x,m.y); ctx.lineTo(m.x-m.vx*0.03,m.y-m.vy*0.03); ctx.stroke(); } }
+  ctx.restore();
+
+  if(state.sphere) drawSphere(state.sphere);
+
+  // enemigos y bosses
+  for(const e of state.enemies){
+    if(e.ai && e.ai.boss) drawBoss(e);
+    else drawEnemy(e);
+  }
+
+  // powerups y minas
+  for(const p of state.powerups) drawPowerup(p);
+  for(const em of enemyMines) drawEnemyMine(em);
+
+  // Drops temporales persistentes
+for (const d of state.tempDrops) drawTempDrop(d);
+
+// Burbujas estáticas de teleport (usa tu drawSphere)
+if (state.teleBubble) drawSphere(state.teleBubble);
+
+function drawTempDrop(d){
+  ctx.save(); ctx.translate(d.x, d.y);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
+  switch (d.spec.key) {
+case 'minipiano': { // blob negro con un núcleo blanco
+
+  ctx.shadowBlur = 7; ctx.shadowColor = 'rgb(85,67,247)'; // glow
+
+  ctx.fillStyle = '#0b0b0f';                 // negro profundo
+  ctx.beginPath(); ctx.arc(0,0,d.r,0,TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; // aro blanco tenue
+  ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(0,0,d.r*0.84,0,TAU); ctx.stroke();
+  ctx.fillStyle = '#ffffff';                  // núcleo blanco simple
+  ctx.beginPath(); ctx.arc(0,0,d.r*0.35,0,TAU); ctx.fill();
+  break;
+}
+
+case 'powershot': { // bala morada (más clara), borde sólido, centro translúcido, “+25”
+
+  ctx.shadowBlur = 7; ctx.shadowColor = 'rgb(56, 28, 199)'; // glow
+
+
+  // Geometría de bala de pie: cuerpo recto + tapa semicircular
+  const h     = d.r * 2.5;      // altura total
+  const half  = d.r * 0.85;     // mitad del ancho
+  const topCy = -h/2 + half;    // centro del arco superior
+
+  // Relleno un poco más claro (tinte violeta) y transparente en el centro
+  ctx.fillStyle = 'rgba(56, 28, 199, 0.62)'; // aclara respecto a (55,9,153) y mantiene transparencia
+  ctx.beginPath();
+  ctx.moveTo(-half,  h/2);                 // base izquierda (plana)
+  ctx.lineTo(-half,  topCy);               // sube al inicio del arco
+  ctx.arc(0, topCy,  half, Math.PI, 0, false); // tapa redondeada
+  ctx.lineTo( half,  h/2);                 // baja al borde derecho de la base
+  ctx.closePath();
+  ctx.fill();
+
+  // Borde delgado y sólido con el color original
+  ctx.strokeStyle = 'rgb(55, 9, 153)';
+  ctx.lineWidth   = 1.8;
+  ctx.stroke();
+
+  // Texto “+25” centrado
+  ctx.fillStyle   = '#efeaff';
+  ctx.font        = 'bold 10px system-ui';
+  ctx.textAlign   = 'center';
+  ctx.textBaseline= 'middle';
+  ctx.fillText('+25', 0, 0);
+  break;
+}
+
+case 'pushsphere': { // aro violeta + “P”
+
+  ctx.shadowBlur = 7; ctx.shadowColor = 'rgb(99, 104, 242)'; // glow
+
+
+  // cuerpo principal (violeta #5543f7)
+  ctx.fillStyle = 'rgb(99, 104, 242, 0.4)';
+  ctx.beginPath(); ctx.arc(0,0,d.r,0,TAU); ctx.fill();
+
+  // borde sutil (mismo tono, un poco más transparente)
+  ctx.strokeStyle = 'rgba(85,67,247,0.9)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(0,0,d.r,0,TAU); ctx.stroke();
+
+  // “agujero” interior (mismo fondo del juego para que se lea como aro)
+  ctx.fillStyle = '#0b0f1c';
+  ctx.beginPath(); ctx.arc(0,0,d.r*0.55,0,TAU); ctx.fill();
+
+  // letra “P” centrada en tono claro
+  ctx.fillStyle = '#efeaff'; // lila muy claro
+  ctx.font = 'bold 11px system-ui';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('P', 0, 0);
+  break;
+}
+
+case 'teleport': {  // infinito celeste + “T” (centro translúcido)
+
+  ctx.shadowBlur = 11; ctx.shadowColor = 'rgb(0, 255, 217)'; // glow
+
+
+  const col   = 'rgb(0,255,217)';       // borde celeste sólido
+  const fill  = 'rgba(0,255,217,0.14)'; // relleno translúcido
+  const bigR  = d.r * 0.95;             // lazo izquierdo (más grande)
+  const smallR= d.r * 0.58;             // lazo derecho (más chico)
+  const thick = 0.6*Math.max(2, d.r * 0.22);// grosor del aro
+  const cx    = (bigR + smallR) * 0.51; // separación entre centros
+
+  // 1) Relleno translúcido (dos discos superpuestos)
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.arc(-cx, 0, bigR,   0, TAU);
+  ctx.arc( cx, 0, smallR, 0, TAU);
+  ctx.fill();
+
+  // 2) Borde sólido (dos aros)
+  ctx.strokeStyle = col;
+  ctx.lineWidth   = thick;
+  ctx.lineCap     = 'round';
+  ctx.beginPath();
+  ctx.arc(-cx, 0, bigR   - thick/2, 0, TAU);
+  ctx.arc( cx, 0, smallR - thick/2, 0, TAU);
+  ctx.stroke();
+
+  // 3) “T” centrada en el lazo grande
+  ctx.fillStyle   = '#0b0f1c';
+  ctx.font        = 'bold 11px system-ui';
+  ctx.textAlign   = 'center';
+  ctx.textBaseline= 'middle';
+  ctx.fillText('T', -cx, 0);
+
+  break;
+}
+
+case 'pentatrap': {
+  // aro/polígono celeste similar al HUD
+  const R = d.r * 0.95;
+  ctx.shadowBlur = 10; ctx.shadowColor = 'rgb(0, 255, 174)'; // glow
+  ctx.fillStyle = 'rgba(0, 255, 174,0.14)';
+  ctx.strokeStyle = 'rgba(0, 255, 174,0.9)'; ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  for (let i=0;i<5;i++){
+    const a = -Math.PI/2 + i*(TAU/5);
+    const x = Math.cos(a)*R, y = Math.sin(a)*R;
+    if (!i) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+  }
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  break;
+}
+
+
+  }
+
+  ctx.restore();
+
+  function _poly(n, r){ // polígono regular de n lados en el origen
+    ctx.beginPath();
+    for (let i=0;i<n;i++){
+      const a = i*TAU/n, x = Math.cos(a)*r, y = Math.sin(a)*r;
+      if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    }
+    ctx.closePath();
+  }
+}
+
+
+  // Barreras (fracturas)
+for(const b of barriers) drawBarrier(b);
+
+
+  if(state.paused&&state.running){
+    ctx.save(); ctx.globalAlpha=.8; ctx.fillStyle='#000'; ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.globalAlpha=1; ctx.fillStyle='#fff'; ctx.font='bold 22px system-ui'; ctx.textAlign='center';
+    ctx.fillText('PAUSA (P para continuar)', canvas.width/2, canvas.height/2); ctx.restore();
+  }
+}
+
+function spawnPentaTrap(target, durationMs=4500){
+  const R = Math.max(28, (target.r || 18) * 1.45);
+  const t = {
+    enemy: target,
+    cx: target.x, cy: target.y,
+    r: R,
+    until: now() + durationMs,
+    angle: Math.random()*Math.PI*2,
+    spin: (Math.random()<.5?-1:1) * 0.6/1000, // rad/ms
+    color: { fill:'rgba(0,255,217,0.14)', stroke:'#00ffd9', glow:'#00ffd9' }
+  };
+  state.pentaTraps.push(t);
+
+  // “apaga” la IA del enemigo
+  target.ai = target.ai || {};
+  target.ai.frozenUntil = t.until;
+  target.vx = 0; target.vy = 0;
+
+  if (typeof floatText === 'function')
+    floatText('¡Encerrado!', target.x, target.y - (target.r||18) - 14, '#00ffd9');
+}
+
+function drawPentaTrap(t){
+  ctx.save();
+  ctx.translate(t.cx, t.cy);
+  t.angle += t.spin * 16.6667; // leve giro estable
+  ctx.rotate(t.angle);
+
+  ctx.shadowBlur = 12;
+  ctx.shadowColor = t.color.glow;
+  ctx.strokeStyle = t.color.stroke;
+  ctx.fillStyle = t.color.fill;
+  ctx.lineWidth = 3;
+
+  ctx.beginPath();
+  for (let i=0;i<5;i++){
+    const a = -Math.PI/2 + i*(Math.PI*2/5);
+    const x = Math.cos(a)*t.r, y = Math.sin(a)*t.r;
+    if (!i) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+  }
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
+
+// ===== Partículas util =====
+function particle(x,y,color){ state.particles.push({x,y,vx:rand(-60,60),vy:rand(-120,-20),life:600,maxLife:600,color}); }
+function ring(x,y,r,color){ state.particles.push({ring:true,x,y,r,life:500,maxLife:500,color}); }
+function floatText(text,x,y,color){ state.particles.push({text,x,y,vy:-40,life:900,maxLife:900,color}); }
+
+// ===== Loop =====
+let last=now();
+function loop(){ if(!state.running) return;
+  const t=now(); let dt=t-last; if(dt>40) dt=40; last=t;
+  if(!state.paused){ update(dt); }
+  render();
+  requestAnimationFrame(loop);
+}
+
+// ===== UI =====
+// ===== UI =====
+function start(){
+  pickAndInitTheme(); 
+  state.running=true; state.paused=false; state.phase='combat'; last=now();
+  state.score=0; state.bossesDefeated=0;
+  state.enemies=[]; state.bullets=[]; state.missiles=[]; state.sphere=null; state.powerups=[];
+  cellos.length=0; piano=null; enemyMines.length=0;
+  state.clearedAt=0; state.nextWaveAt=0;
+
+state.tempDrops = [];
+state.tempHeld = null;
+setTempHud();
+
+state.pentaTraps = [];
+
+
+  // preset desde el selector
+  const sel = (el('preset') && el('preset').value) ? el('preset').value : 'normal';
+  const conf = PRESETS[sel] || PRESETS.normal;
+
+  // jugador por defecto
+  Object.assign(player,{
+    x:canvas.width/2, y:canvas.height/2, vx:0, vy:0, angle:-Math.PI/2,
+    hp:100, maxHp:100, multiLines:0, backLaunchers:0,
+    ability:{unlocked:false, cdUntil:0, level:0, colorT:0}, firing:false, shieldLayers:0,
+    perma:{cellos:0,piano:false,pianoLv:1,celloLv:[1]}
+  });
+
+  // ola inicial desde preset
+  state.wave = conf.wave;
+
+  // aplicar loadout de práctica
+  applyPresetLoadout(conf);
+
+  hide(ui.start); hide(ui.gameover);
+if (ui.bossTop) ui.bossTop.style.display = 'none';
+
+  spawnWave(); loop();
+}
+
+// Botones
+el('btnStart').addEventListener('click',()=>start());
+el('btnRestart').addEventListener('click',()=>start());
+
+function startNextWave(){
+  state.wave++; if(state.wave>100){ endGame(true); return; }
+  state.phase='combat'; state.clearedAt=0; state.nextWaveAt=0; spawnWave();
+}
+function endGame(won){
+  state.running=false; show(ui.gameover);
+  ui.goTitle.textContent = won? '¡Victoria!': 'Juego terminado';
+  ui.finalStats.textContent=`${won?'Has derrotado a los 10 jefes. ':''}Puntaje: ${state.score} · Ola: ${state.wave}`;
+}
+
+function updateHUDs(){
+  ui.score.textContent=`Puntaje: ${state.score}`;
+  ui.hpbar.style.width=`${(player.hp/player.maxHp)*100}%`;
+  const cdPct = player.ability.unlocked? (1 - clamp((player.ability.cdUntil-now())/10000,0,1)) : 0;
+  ui.abilitybar.style.width=`${cdPct*100}%`;
+  const perms=[];
+  if(player.multiLines) perms.push(`Cañones +${player.multiLines}`);
+  if(player.backLaunchers) perms.push(`Misiles +${player.backLaunchers}`);
+if (cellos.length) {
+  const Lc = player.perma.celloLv[0] || 1;
+  perms.push(`Chelo L${Lc}`);
+}
+  if(piano){ const auto=(piano.extraLines||0); perms.push(`Piano L${(player.perma.pianoLv||1)} +${auto}`); }
+  if(player.ability.unlocked){
+  const L = player.ability.level || 1;
+  perms.push(`Habilidad L${L}`);
+}
+
+
+  ui.permHud.innerHTML=perms.length
+    ? `<span class="tiny">Permanentes:</span> <span class="chipbar">${perms.map(s=>`<span class="chip">${s}</span>`).join(' ')}</span>`
+    : '<span class="tiny">Permanentes: (ninguno)</span>';
+const boss = state.enemies.find(e => e && e.name);
+if (boss) {
+  ui.bossTop.style.display = 'block';
+  ui.bossTopName.textContent = boss.name || 'Jefe';
+  const pct = clamp((boss.hp / boss.maxHp) * 100, 0, 100);
+  ui.bossTopBar.style.width = pct + '%';
+} else {
+  ui.bossTop.style.display = 'none';
+}
+setTempHud();
+
+
+}
+
+el('btnStart').addEventListener('click',()=>start());
+el('btnRestart').addEventListener('click',()=>start());
+
+// === Auto-disparo por toggle (F) + disparo mantenido (espacio/click) ===
+const input = { holdFire: false, toggleFire: false };
+
+function refreshFiring(){
+  player.firing = input.holdFire || input.toggleFire;
+}
+
+// Evita interferir cuando el foco está en inputs/selects (p. ej., #preset)
+function isTypingContext(){
+  const el = document.activeElement;
+  return el && ['INPUT','TEXTAREA','SELECT'].includes(el.tagName);
+}
+
+// Entrada
+addEventListener('keydown', (e) => {
+  // Arrancar desde menú con Space o Enter
+  if (!state.running) {
+    if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); start(); return; }
+  }
+
+if (e.key.toLowerCase() === 'q') { e.preventDefault(); triggerTemp(); }
+if (e.key.toLowerCase() === '-') { e.preventDefault(); triggerTemp(); }
+
+
+  // Disparo mantenido (Space)
+  if (e.code === 'Space') {
+    if (!isTypingContext()) {
+      e.preventDefault();
+      input.holdFire = true;
+      refreshFiring();
+    }
+  }
+
+  // Toggle auto-disparo (F)
+  if ((e.key === 'f' || e.key === 'F') && !e.repeat && !isTypingContext()) {
+    input.toggleFire = !input.toggleFire;
+    refreshFiring();
+    // Feedback opcional
+    if (typeof floatText === 'function') {
+      floatText(input.toggleFire ? 'Auto ON' : 'Auto OFF', player.x, player.y - 30, '#ffd36b');
+    }
+  }
+
+  state.keys.add(e.key);
+  if (e.key.toLowerCase() === 'p') state.paused = !state.paused;
+  if (e.key.toLowerCase() === 'e') tryAbility();
+  if (e.key.toLowerCase() === '0') tryAbility();
+
+});
+
+addEventListener('keyup', (e) => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    input.holdFire = false;
+    refreshFiring();
+  }
+  state.keys.delete(e.key);
+});
+
+// Ratón: disparo mantenido con click izquierdo
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button === 0) { input.holdFire = true; refreshFiring(); }
+});
+canvas.addEventListener('mouseup', (e) => {
+  if (e.button === 0) { input.holdFire = false; refreshFiring(); }
+});
+canvas.addEventListener('mouseleave', () => { input.holdFire = false; refreshFiring(); });
+// Por si sueltas el mouse fuera del canvas
+addEventListener('mouseup', () => { input.holdFire = false; refreshFiring(); });
+
+// Cortar el hold si se pierde el foco
+addEventListener('blur', () => { input.holdFire = false; refreshFiring(); });
+
+// Inicio
+show(ui.start); hide(ui.gameover);
+
+</script>
+</body>
+</html>

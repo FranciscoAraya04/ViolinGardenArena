@@ -645,7 +645,7 @@ function resolvePlayerBarrierCollision(b, dt){
     // === (3) Daño por contacto ===
     const t = now();
     const HIT_EVERY = 150;       // ms entre “ticks” por barrera
-    const DPS = 32;              // daño por segundo
+    const DPS = 95;              // daño por segundo
     if (!b.lastHitAt || t - b.lastHitAt > HIT_EVERY){
       hitPlayer(DPS * (HIT_EVERY/1000));
       b.lastHitAt = t;
@@ -1765,7 +1765,7 @@ function fireForward(){
 
   const baseLvl = player.multiLines || 0;                       // nivel real (líneas)
   const psActive = (player._powerShotUntil && now() < player._powerShotUntil);
-  const effLvl = baseLvl + (psActive ? 35 : 0);                 // nivel efectivo (calidad)
+  const effLvl = baseLvl + (psActive ? 40 : 0);                 // nivel efectivo (calidad)
 
   // SIEMPRE 1..3 líneas según nivel real (no sube con Power Shot)
   const shots = Math.min(1 + baseLvl, 3);
@@ -1777,7 +1777,7 @@ function fireForward(){
   const tint = Math.min(1, effLvl / 28);
   const col = lerpColorHex('#9ecbff', '#6e00b3', tint);
   const baseReach = 600;
-  const reach = baseReach * (1 + 0.17 * effLvl);
+  const reach = baseReach * (1 + 0.17 * effLvl+0.2*(psActive ? 40 : 0));
 
   const start = -(shots-1)/2;
   for (let i=0; i<shots; i++){
